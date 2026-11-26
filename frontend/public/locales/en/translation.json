@@ -1398,7 +1398,6 @@
   "Displays the GitOps model for pull-model ApplicationSets.": "Displays the GitOps model for pull-model ApplicationSets.",
   "Displays the namespace of the application resource, which by default is where the application deploys other resources. For Argo applications, this is the destination namespace.": "Displays the namespace of the application resource, which by default is where the application deploys other resources. For Argo applications, this is the destination namespace.",
   "Displays the type of the application.": "Displays the type of the application.",
-  "Distribute subscription resources from the hub to managed clusters": "Distribute subscription resources from the hub to managed clusters",
   "Do not add a placement if you want to place this policy using policy set placement.": "Do not add a placement if you want to place this policy using policy set placement.",
   "Do not delete resources created by child Applications when the ApplicationSet is deleted": "Do not delete resources created by child Applications when the ApplicationSet is deleted",
   "Do not show this message again": "Do not show this message again",
