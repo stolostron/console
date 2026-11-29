@@ -22,11 +22,30 @@ function isResourceError(error: unknown): error is ResourceError {
   return typeof ResourceError === 'function' && error instanceof ResourceError
 }
 
+function getUnknownErrorMessage(error: unknown): string | undefined {
+  if (error instanceof Error) {
+    return error.message
+  }
+  if (typeof error === 'string') {
+    return error
+  }
+  return undefined
+}
+
+function getAccessRestrictedCopy(t: TFunction): { title: string; message: string } {
+  return {
+    title: t('Access Restricted'),
+    message: t(
+      'You do not have the required permissions to perform this action. Please contact your OpenShift administrator if you need access to this resource.'
+    ),
+  }
+}
+
 export function isAccessRestrictedError(error: unknown): boolean {
   if (isResourceError(error)) {
     return error.code === ResourceErrorCode.Forbidden || error.code === ResourceErrorCode.Unauthorized
   }
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  const message = getUnknownErrorMessage(error) ?? ''
   return /forbidden|unauthorized|permission denied|access is denied/i.test(message)
 }
 
@@ -35,7 +54,7 @@ export function normalizeAccessRestrictedError(error: unknown): unknown {
   if (isResourceError(error) || !isAccessRestrictedError(error)) {
     return error
   }
-  const message = error instanceof Error ? error.message : String(error)
+  const message = getUnknownErrorMessage(error) ?? String(error)
   if (typeof ResourceError !== 'function') {
     return error
   }
@@ -71,11 +90,12 @@ export function getRawErrorInfo(error: unknown, t: TFunction): { title: string; 
         message = t('Unable to communicate with the server because the network connection was reset.')
         break
       case ResourceErrorCode.Forbidden:
-        title = t('Access Restricted')
-        message = t(
-          'You do not have the required permissions to perform this action. Please contact your OpenShift administrator if you need access to this resource.'
-        )
+      case ResourceErrorCode.Unauthorized: {
+        const accessRestricted = getAccessRestrictedCopy(t)
+        title = accessRestricted.title
+        message = accessRestricted.message
         break
+      }
       case ResourceErrorCode.GatewayTimeout:
         title = t('Gateway timeout')
         message = t('Unable to communicate with the server due to a gateway timeout.')
@@ -112,12 +132,6 @@ export function getRawErrorInfo(error: unknown, t: TFunction): { title: string; 
         title = t('Too many requests')
         message = t('Request failed because of too many requests. Please retry.')
         break
-      case ResourceErrorCode.Unauthorized:
-        title = t('Access Restricted')
-        message = t(
-          'You do not have the required permissions to perform this action. Please contact your OpenShift administrator if you need access to this resource.'
-        )
-        break
       case ResourceErrorCode.Unknown:
         title = t('Unknown error')
         message = t('An unknown error occurred.')
@@ -129,11 +143,10 @@ export function getRawErrorInfo(error: unknown, t: TFunction): { title: string; 
     }
     details = error.message
   } else if (isAccessRestrictedError(error)) {
-    title = t('Access Restricted')
-    message = t(
-      'You do not have the required permissions to perform this action. Please contact your OpenShift administrator if you need access to this resource.'
-    )
-    details = error instanceof Error ? error.message : typeof error === 'string' ? error : undefined
+    const accessRestricted = getAccessRestrictedCopy(t)
+    title = accessRestricted.title
+    message = accessRestricted.message
+    details = getUnknownErrorMessage(error)
   } else if (error instanceof Error) {
     message = error.message
   } else if (typeof error === 'string') {
