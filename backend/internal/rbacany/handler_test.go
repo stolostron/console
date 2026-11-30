@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	authzv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -198,5 +199,95 @@ func TestUniqueNamespaces(t *testing.T) {
 	}
 	if _, err := uniqueNamespaces([]string{""}); err == nil {
 		t.Fatal("expected empty namespace to be rejected")
+	}
+}
+
+func TestClientForTokenReusesCachedClientWithinTTL(t *testing.T) {
+	var calls int
+	h := New(Options{ClientForUser: func(string) (kubernetes.Interface, error) {
+		calls++
+		return fake.NewSimpleClientset(), nil
+	}})
+
+	first, err := h.clientForToken("token-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := h.clientForToken("token-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatal("expected the cached client to be reused")
+	}
+	if calls != 1 {
+		t.Fatalf("expected the client to be built once, got %d", calls)
+	}
+}
+
+func TestClientForTokenRecreatesAfterTTL(t *testing.T) {
+	var calls int
+	h := New(Options{ClientForUser: func(string) (kubernetes.Interface, error) {
+		calls++
+		return fake.NewSimpleClientset(), nil
+	}})
+	base := time.Now()
+	h.now = func() time.Time { return base }
+
+	if _, err := h.clientForToken("token-a"); err != nil {
+		t.Fatal(err)
+	}
+	h.now = func() time.Time { return base.Add(clientCacheTTL + time.Second) }
+	if _, err := h.clientForToken("token-a"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("expected the client to be rebuilt after the TTL, got %d builds", calls)
+	}
+}
+
+func TestClientForTokenEnforcesMaxSize(t *testing.T) {
+	h := New(Options{ClientForUser: func(string) (kubernetes.Interface, error) {
+		return fake.NewSimpleClientset(), nil
+	}})
+
+	for i := 0; i < maxCachedClients*2; i++ {
+		if _, err := h.clientForToken(fmt.Sprintf("token-%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h.clientsMu.Lock()
+	size := len(h.clients)
+	h.clientsMu.Unlock()
+	if size > maxCachedClients {
+		t.Fatalf("expected the cache to stay within %d entries, got %d", maxCachedClients, size)
+	}
+}
+
+func TestClientForTokenEvictsExpiredEntriesOnMiss(t *testing.T) {
+	h := New(Options{ClientForUser: func(string) (kubernetes.Interface, error) {
+		return fake.NewSimpleClientset(), nil
+	}})
+	base := time.Now()
+	h.now = func() time.Time { return base }
+
+	if _, err := h.clientForToken("stale"); err != nil {
+		t.Fatal(err)
+	}
+	h.now = func() time.Time { return base.Add(clientCacheTTL + time.Second) }
+	if _, err := h.clientForToken("fresh"); err != nil {
+		t.Fatal(err)
+	}
+
+	h.clientsMu.Lock()
+	_, stalePresent := h.clients["stale"]
+	size := len(h.clients)
+	h.clientsMu.Unlock()
+	if stalePresent {
+		t.Fatal("expected the expired entry to be evicted")
+	}
+	if size != 1 {
+		t.Fatalf("expected only the fresh entry to remain, got %d entries", size)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	authzv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -25,8 +27,14 @@ const (
 	Route = "/rbac/any-namespace"
 
 	maxRequestBytes = 1 << 20
-	maxNamespaces   = 10000
 	reviewBatchSize = 40
+
+	// clientCacheTTL bounds how long a cached per-token client is reused before
+	// it is discarded and recreated on the next request.
+	clientCacheTTL = 10 * time.Minute
+	// maxCachedClients caps the number of per-token clients retained at once so
+	// the cache cannot grow without bound as distinct tokens are seen.
+	maxCachedClients = 1024
 )
 
 // Request contains the resource attributes and visible namespaces to check.
@@ -46,9 +54,17 @@ type Options struct {
 	ClientForUser func(userToken string) (kubernetes.Interface, error)
 }
 
+type cachedClient struct {
+	client  kubernetes.Interface
+	expires time.Time
+}
+
 // Handler serves the any-namespace RBAC endpoint.
 type Handler struct {
 	clientForUser func(userToken string) (kubernetes.Interface, error)
+	now           func() time.Time
+	clientsMu     sync.Mutex
+	clients       map[string]cachedClient
 }
 
 // New builds the endpoint handler. The Kubernetes client uses the request user's token.
@@ -67,7 +83,11 @@ func New(opts Options) *Handler {
 			return kubernetes.NewForConfig(cfg)
 		}
 	}
-	return &Handler{clientForUser: newClient}
+	return &Handler{
+		clientForUser: newClient,
+		now:           time.Now,
+		clients:       make(map[string]cachedClient),
+	}
 }
 
 // ServeHTTP evaluates the permission check as the user who made the request.
@@ -97,17 +117,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "resourceAttributes must include verb and resource", http.StatusBadRequest)
 		return
 	}
-	if len(request.Namespaces) > maxNamespaces {
-		http.Error(w, "too many namespaces", http.StatusRequestEntityTooLarge)
-		return
-	}
 	namespaces, err := uniqueNamespaces(request.Namespaces)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	client, err := h.clientForUser(userToken)
+	client, err := h.clientForToken(userToken)
 	if err != nil {
 		http.Error(w, "unable to create user authorization client", http.StatusServiceUnavailable)
 		return
@@ -124,6 +140,68 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set(httpx.HeaderContentType, httpx.MIMEJSON)
 	_ = json.NewEncoder(w).Encode(Response{Allowed: allowed})
+}
+
+// clientForToken returns a Kubernetes client bound to the given user token,
+// reusing a cached client when possible to avoid rebuilding one per request.
+//
+// Because the cache is keyed by raw user token, a steady stream of distinct
+// tokens (token rotation, many users, expired/invalid tokens) would otherwise
+// let the map grow without bound and leak memory. Two independent limits keep
+// it bounded:
+//
+//   - TTL: entries older than clientCacheTTL are treated as a miss and lazily
+//     recreated. Expiry is checked on access rather than by a background
+//     goroutine, since the handler has no shutdown hook to stop one.
+//   - Size cap: at most maxCachedClients entries are retained. This bounds the
+//     worst case where many unique tokens arrive faster than the TTL can expire
+//     them, which the TTL alone cannot prevent.
+//
+// On a miss for a new token, expired entries are swept first; if the cache is
+// still full, one arbitrary entry is evicted to make room. Evicting a live
+// client is cheap because it is simply rebuilt on its next request.
+func (h *Handler) clientForToken(userToken string) (kubernetes.Interface, error) {
+	h.clientsMu.Lock()
+	defer h.clientsMu.Unlock()
+
+	now := h.now()
+	if entry, ok := h.clients[userToken]; ok && now.Before(entry.expires) {
+		return entry.client, nil
+	}
+
+	client, err := h.clientForUser(userToken)
+	if err != nil {
+		return nil, err
+	}
+
+	h.evictExpiredLocked(now)
+	// Only evict to enforce the cap when inserting a genuinely new key; refreshing
+	// an existing token reuses its slot and must not evict another entry.
+	if len(h.clients) >= maxCachedClients {
+		if _, ok := h.clients[userToken]; !ok {
+			h.evictOneLocked()
+		}
+	}
+	h.clients[userToken] = cachedClient{client: client, expires: now.Add(clientCacheTTL)}
+	return client, nil
+}
+
+// evictExpiredLocked drops cache entries past their TTL. Callers must hold clientsMu.
+func (h *Handler) evictExpiredLocked(now time.Time) {
+	for token, entry := range h.clients {
+		if !now.Before(entry.expires) {
+			delete(h.clients, token)
+		}
+	}
+}
+
+// evictOneLocked removes a single entry to make room when the cache is full.
+// Callers must hold clientsMu.
+func (h *Handler) evictOneLocked() {
+	for token := range h.clients {
+		delete(h.clients, token)
+		return
+	}
 }
 
 func uniqueNamespaces(namespaces []string) ([]string, error) {
