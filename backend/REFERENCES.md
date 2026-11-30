@@ -61,11 +61,11 @@ All routes are also registered under `/multicloud` prefix.
 
 - **cmd/console/** - Process entry point.
   - [main.go](cmd/console/main.go) - Main application entry point. Key initialization steps (not exhaustive):
-    - [`server.Handler()`](internal/server/server.go)**,** [`server.ListenAndServe()`](internal/server/server.go) **to construct the main router mux and start the HTTP/TLS server.**
+    - [`server.Handler()`](internal/server/server.go), [`server.ListenAndServe()`](internal/server/server.go) **to construct the main router mux and start the HTTP/TLS server.**
     - [`rosa.New()`](internal/rosa/rosa.go) **to set up the ROSA HCP wizard proxy (11 POST routes).**
-    - [`clusterinfo.New()`](internal/clusterinfo/clusterinfo.go) **to set up cluster information endpoints (**`/hub`**,** `/cluster-version`**,** `/hypershift-status`**, components,** `/apiPaths`**,** `/operatorCheck`**).**
-    - [`vmproxy.New()`](internal/vmproxy/handler.go) **to configure VirtualMachine proxy handlers (**`/virtualmachines/`***,** `/virtualmachineinstances/`***,** `/virtualmachinesnapshots/`***,** `/vmResourceUsage/`***).**
-    - [`k8sproxy.New()`](internal/k8sproxy/k8sproxy.go) **to set up the hub kube-apiserver passthrough proxy (**`/api/`***,** `/apis/`***,** `/version`**).**
+    - [`clusterinfo.New()`](internal/clusterinfo/clusterinfo.go) **to set up cluster information endpoints** (`/hub`, `/cluster-version`, `/hypershift-status`, components, `/apiPaths`, `/operatorCheck`).
+    - [`vmproxy.New()`](internal/vmproxy/handler.go) **to configure VirtualMachine proxy handlers** (`/virtualmachines/`, `/virtualmachineinstances/`, `/virtualmachinesnapshots/`, `/vmResourceUsage/`).
+    - [`k8sproxy.New()`](internal/k8sproxy/k8sproxy.go) **to set up the hub kube-apiserver passthrough proxy** (`/api/`, `/apis/`, `/version`).
     - [`config.Load()`](internal/config/config.go) to load environment variables and configuration; [`cfg.Watch()`](internal/config/config.go) to live-reload the `config/` directory via fsnotify.
     - [`auth.LoadServiceAccount()`](internal/auth/auth.go#L63), [`auth.RESTConfig()`](internal/auth/auth.go#L136), and [`auth.NewTokenReviewer()`](internal/auth/auth.go#L255) to set up authentication and Kubernetes client configurations.
     - [`kubernetes.NewForConfig()`](https://pkg.go.dev/k8s.io/client-go/kubernetes#NewForConfig), [`dynamic.NewForConfig()`](https://pkg.go.dev/k8s.io/client-go/dynamic#NewForConfig), and [`discovery.NewDiscoveryClientForConfig()`](https://pkg.go.dev/k8s.io/client-go/discovery#NewDiscoveryClientForConfig) to initialize Kubernetes clients.
