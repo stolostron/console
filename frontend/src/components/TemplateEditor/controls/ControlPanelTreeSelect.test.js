@@ -1,7 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 'use strict'
 
-import React from 'react'
 import ControlPanelTreeSelect from './ControlPanelTreeSelect'
 import { render, screen } from '@testing-library/react'
 import i18n from 'i18next'
