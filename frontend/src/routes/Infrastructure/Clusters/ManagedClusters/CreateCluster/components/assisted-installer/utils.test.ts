@@ -15,6 +15,7 @@ import {
   setProvisionRequirements,
   onHostsNext,
   onEditProxy,
+  onEditNtpSources,
   useProvisioningConfiguration,
   onEditFinish,
   onDiscoveryHostsNext,
@@ -224,6 +225,27 @@ describe('networking patch utils', () => {
     const ntpPatch = patches.find((p: any) => p.path === '/spec/ntpSources')
     expect(ntpPatch).toBeDefined()
     expect(ntpPatch.value).toEqual(['0.pool.ntp.org', '1.pool.ntp.org'])
+  })
+
+  it('does not create an ntpSources patch when none are provided', () => {
+    const aci: AgentClusterInstallK8sResource = {
+      spec: {
+        networking: {
+          userManagedNetworking: true,
+        },
+        platformType: 'BareMetal',
+        provisionRequirements: {
+          controlPlaneAgents: 0,
+        },
+      },
+    }
+    const patches = getNetworkingPatches(aci, {
+      managedNetworkingType: 'userManaged',
+      enableProxy: false,
+      editProxy: false,
+    })
+
+    expect(patches.find((p: any) => p.path === '/spec/ntpSources')).toBeUndefined()
   })
 
   it('enables cluster networking', () => {
@@ -579,6 +601,74 @@ describe('onEditProxy', () => {
       },
       infraEnv
     )
+  })
+})
+
+describe('onEditNtpSources', () => {
+  afterEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('patches exclusive ntpSources when none exist', () => {
+    const infraEnv: InfraEnvK8sResource = {
+      metadata: { name: 'foo', namespace: 'bar' },
+      spec: {},
+    }
+    onEditNtpSources({ useNTPSources: true, ntpSources: '0.pool.ntp.org, 1.pool.ntp.org' }, infraEnv)
+
+    expect(resourceUtils.patchResource).toHaveBeenCalledWith(infraEnv, [
+      { op: 'add', path: '/spec/ntpSources', value: ['0.pool.ntp.org', '1.pool.ntp.org'] },
+    ])
+  })
+
+  it('removes additionalNTPSources when switching to exclusive ntpSources', () => {
+    const infraEnv: InfraEnvK8sResource = {
+      metadata: { name: 'foo', namespace: 'bar' },
+      spec: { additionalNTPSources: ['old'] },
+    }
+    onEditNtpSources({ useNTPSources: true, ntpSources: 'a' }, infraEnv)
+
+    expect(resourceUtils.patchResource).toHaveBeenCalledWith(infraEnv, [
+      { op: 'remove', path: '/spec/additionalNTPSources' },
+      { op: 'add', path: '/spec/ntpSources', value: ['a'] },
+    ])
+  })
+
+  it('patches additionalNTPSources and removes stale exclusive ntpSources', () => {
+    const infraEnv: InfraEnvK8sResource = {
+      metadata: { name: 'foo', namespace: 'bar' },
+      spec: { ntpSources: ['stale'] },
+    }
+    onEditNtpSources({ useAdditionalNTPSources: true, additionalNTPSources: 'x , y , ' }, infraEnv)
+
+    expect(resourceUtils.patchResource).toHaveBeenCalledWith(infraEnv, [
+      { op: 'remove', path: '/spec/ntpSources' },
+      { op: 'add', path: '/spec/additionalNTPSources', value: ['x', 'y'] },
+    ])
+  })
+
+  it('removes both when neither NTP option is selected', () => {
+    const infraEnv: InfraEnvK8sResource = {
+      metadata: { name: 'foo', namespace: 'bar' },
+      spec: { ntpSources: ['n'], additionalNTPSources: ['a'] },
+    }
+    onEditNtpSources({}, infraEnv)
+
+    expect(resourceUtils.patchResource).toHaveBeenCalledWith(infraEnv, [
+      { op: 'remove', path: '/spec/additionalNTPSources' },
+      { op: 'remove', path: '/spec/ntpSources' },
+    ])
+  })
+
+  it('does not patch and resolves to the infraEnv when there is nothing to change', async () => {
+    const infraEnv: InfraEnvK8sResource = {
+      metadata: { name: 'foo', namespace: 'bar' },
+      spec: {},
+    }
+    const result = await onEditNtpSources({}, infraEnv)
+
+    expect(resourceUtils.patchResource).not.toHaveBeenCalled()
+    expect(result).toBe(infraEnv)
   })
 })
 
