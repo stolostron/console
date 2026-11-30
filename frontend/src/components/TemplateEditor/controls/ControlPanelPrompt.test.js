@@ -1,7 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 'use strict'
 
-import React from 'react'
 import ControlPanelPrompt from './ControlPanelPrompt'
 import { render } from '@testing-library/react'
 

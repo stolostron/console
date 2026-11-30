@@ -1,7 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 'use strict'
 
-import React from 'react'
 import ControlPanelComboBox from './ControlPanelComboBox'
 import { render, waitFor, screen } from '@testing-library/react'
 import i18n from 'i18next'
