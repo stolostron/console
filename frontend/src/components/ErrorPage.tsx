@@ -18,11 +18,54 @@ import { useTranslation } from '../lib/acm-i18next'
 import { LoadingPage } from './LoadingPage'
 import { PluginContext } from '../lib/PluginContext'
 
+function isResourceError(error: unknown): error is ResourceError {
+  return typeof ResourceError === 'function' && error instanceof ResourceError
+}
+
+function getUnknownErrorMessage(error: unknown): string | undefined {
+  if (error instanceof Error) {
+    return error.message
+  }
+  if (typeof error === 'string') {
+    return error
+  }
+  return undefined
+}
+
+function getAccessRestrictedCopy(t: TFunction): { title: string; message: string } {
+  return {
+    title: t('Access Restricted'),
+    message: t(
+      'You do not have the required permissions to perform this action. Please contact your OpenShift administrator if you need access to this resource.'
+    ),
+  }
+}
+
+export function isAccessRestrictedError(error: unknown): boolean {
+  if (isResourceError(error)) {
+    return error.code === ResourceErrorCode.Forbidden || error.code === ResourceErrorCode.Unauthorized
+  }
+  const message = getUnknownErrorMessage(error) ?? ''
+  return /forbidden|unauthorized|permission denied|access is denied/i.test(message)
+}
+
+/** Coerce string/Error RBAC failures into ResourceError so shared copy/styling applies. */
+export function normalizeAccessRestrictedError(error: unknown): unknown {
+  if (isResourceError(error) || !isAccessRestrictedError(error)) {
+    return error
+  }
+  const message = getUnknownErrorMessage(error) ?? String(error)
+  if (typeof ResourceError !== 'function') {
+    return error
+  }
+  return new ResourceError(ResourceErrorCode.Forbidden, message)
+}
+
 export function getRawErrorInfo(error: unknown, t: TFunction): { title: string; message: string; details?: string } {
   let title = t('Error')
   let message = t('Unknown')
   let details
-  if (error instanceof ResourceError) {
+  if (isResourceError(error)) {
     /* istanbul ignore next */
     switch (error.code) {
       case ResourceErrorCode.BadGateway:
@@ -47,11 +90,12 @@ export function getRawErrorInfo(error: unknown, t: TFunction): { title: string; 
         message = t('Unable to communicate with the server because the network connection was reset.')
         break
       case ResourceErrorCode.Forbidden:
-        title = t('Forbidden')
-        message = t(
-          'You are not authorized to complete this action.  See your cluster administrator for role-based access control information.'
-        )
+      case ResourceErrorCode.Unauthorized: {
+        const accessRestricted = getAccessRestrictedCopy(t)
+        title = accessRestricted.title
+        message = accessRestricted.message
         break
+      }
       case ResourceErrorCode.GatewayTimeout:
         title = t('Gateway timeout')
         message = t('Unable to communicate with the server due to a gateway timeout.')
@@ -88,10 +132,6 @@ export function getRawErrorInfo(error: unknown, t: TFunction): { title: string; 
         title = t('Too many requests')
         message = t('Request failed because of too many requests. Please retry.')
         break
-      case ResourceErrorCode.Unauthorized:
-        title = t('Unauthorized')
-        message = t('You are not authorized to perform this operation.')
-        break
       case ResourceErrorCode.Unknown:
         title = t('Unknown error')
         message = t('An unknown error occurred.')
@@ -102,6 +142,11 @@ export function getRawErrorInfo(error: unknown, t: TFunction): { title: string; 
         break
     }
     details = error.message
+  } else if (isAccessRestrictedError(error)) {
+    const accessRestricted = getAccessRestrictedCopy(t)
+    title = accessRestricted.title
+    message = accessRestricted.message
+    details = getUnknownErrorMessage(error)
   } else if (error instanceof Error) {
     message = error.message
   } else if (typeof error === 'string') {
@@ -112,14 +157,22 @@ export function getRawErrorInfo(error: unknown, t: TFunction): { title: string; 
 }
 
 export function getErrorInfo(error: unknown, t: TFunction): AcmAlertInfo {
-  const { title, message, details } = getRawErrorInfo(error, t)
+  const normalized = normalizeAccessRestrictedError(error)
+  const { title, message, details } = getRawErrorInfo(normalized, t)
   const actions = details ? (
     <ExpandableSection isWidthLimited toggleText={t('Details')}>
       {details}
     </ExpandableSection>
   ) : undefined
 
-  return { type: 'danger', title, message, actions }
+  // Keep error severity for ACM surfaces: user-initiated actions that fail due to
+  // RBAC still failed to complete. Soften title/message only (Access Restricted).
+  return {
+    type: 'danger',
+    title,
+    message,
+    actions,
+  }
 }
 
 export function ErrorState(props: { error: Error; actions?: ReactNode }) {

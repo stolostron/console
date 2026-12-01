@@ -80,7 +80,7 @@ import {
   NMStateConfigKind,
   NodePoolApiVersion,
   NodePoolKind,
-  PlacementApiVersionAlpha,
+  PlacementApiVersion,
   PlacementBindingApiVersion,
   PlacementBindingKind,
   PlacementDecisionApiVersion,
@@ -186,6 +186,7 @@ import { useQuery } from '../lib/useQuery'
 import { MultiClusterHubComponent } from '../resources/multi-cluster-hub-component'
 import { ClaimMappings } from '~/resources/authentication'
 import { usePageActivity } from '../lib/usePageActivity'
+import { updateSetterCache } from './updateSetterCache'
 
 type StateSetter<Value> = (value: Value | ((currentValue: Value) => Value)) => void
 
@@ -339,7 +340,8 @@ export function LoadData(props: { children?: ReactNode }) {
     addSetter(NamespaceApiVersion, NamespaceKind, setNamespaces)
     addSetter(NMStateConfigApiVersion, NMStateConfigKind, setNMStateConfigs)
     addSetter(NodePoolApiVersion, NodePoolKind, setNodePoolsState)
-    addSetter(PlacementApiVersionAlpha, PlacementKind, setPlacementsState)
+    // addSetter matches on API group (apiVersion.split('/')[0]), not full version
+    addSetter(PlacementApiVersion, PlacementKind, setPlacementsState)
     addSetter(PlacementBindingApiVersion, PlacementBindingKind, setPlacementBindingsState)
     addSetter(PlacementDecisionApiVersion, PlacementDecisionKind, setPlacementDecisionsState)
     addSetter(PolicyApiVersion, PolicyKind, setPoliciesState)
@@ -733,27 +735,6 @@ function resetMapperCaches(
           mcaches[gv][k] = {}
         }
       }
-    }
-  }
-}
-
-function updateSetterCache(
-  caches: Record<string, Record<string, Record<string, IResource>>>,
-  groupVersion: string,
-  kind: string,
-  watchEvents: WatchEvent[]
-) {
-  const cache = caches[groupVersion]?.[kind]
-  for (const watchEvent of watchEvents) {
-    const key = `${watchEvent.object.metadata.namespace}/${watchEvent.object.metadata.name}`
-    switch (watchEvent.type) {
-      case 'ADDED':
-      case 'MODIFIED':
-        cache[key] = watchEvent.object
-        break
-      case 'DELETED':
-        delete cache[key]
-        break
     }
   }
 }

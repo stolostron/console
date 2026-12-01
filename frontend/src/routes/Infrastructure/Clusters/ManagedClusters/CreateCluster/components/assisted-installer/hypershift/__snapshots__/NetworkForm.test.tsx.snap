@@ -695,7 +695,13 @@ exports[`NetworkForm it renders 1`] = `
                             >
                               http
                             </span>
-                             (https schemes are not currently supported).
+                             or 
+                            <span
+                              class="pf-v6-u-font-weight-bold"
+                            >
+                              https
+                            </span>
+                            .
                           </div>
                         </span>
                       </div>
