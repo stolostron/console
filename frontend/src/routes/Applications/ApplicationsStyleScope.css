@@ -1,0 +1,7 @@
+/*
+ * The scope element must not change layout. `display: contents` keeps it out of the box tree
+ * entirely, so it carries the class without adding a box between the page and its content.
+ */
+.applications-style-scope {
+  display: contents;
+}

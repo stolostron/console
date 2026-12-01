@@ -1,18 +1,32 @@
-.pf-v6-c-page__main-container {
+/*
+ * The PatternFly overrides below are written as broad rules on purpose: the elements they target are
+ * spread across the page rather than owned by one component. The details drawer panel is a sibling
+ * of the topology view, and the toolbars belong to four different components.
+ *
+ * They are scoped to `ApplicationsStyleScope`, which wraps the Applications routes. This stylesheet
+ * ships in the Applications route chunk, so without that scope the rules were injected on the first
+ * visit to Applications and then applied to every page for the rest of the session -- which
+ * collapsed the cluster import command card (ACM-52090) and restyled the console's own masthead.
+ *
+ * The page container is an ancestor of the scope element, so it is matched with `:has()` instead of
+ * a descendant selector. `:where()` contributes no specificity, so each rule still wins and loses
+ * against other stylesheets exactly as it did as a bare global selector.
+ */
+.pf-v6-c-page__main-container:where(:has(.applications-style-scope)) {
   height: 100%;
 }
 
-.pf-v6-c-drawer__body {
+:where(.applications-style-scope) .pf-v6-c-drawer__body {
   display: flex;
   flex-direction: column;
 }
 
-.pf-topology-control-bar {
+:where(.applications-style-scope) .pf-topology-control-bar {
   left: 10px;
   bottom: 10px;
 }
 
-.pf-v6-c-toolbar {
+:where(.applications-style-scope) .pf-v6-c-toolbar {
   padding: 5px 0 0 5px;
   row-gap: 5px;
 }
