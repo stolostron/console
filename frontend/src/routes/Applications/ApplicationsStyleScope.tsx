@@ -22,6 +22,6 @@ export const APPLICATIONS_STYLE_SCOPE = 'applications-style-scope'
  * Wraps the Applications routes so the topology stylesheets can be scoped to them with a descendant
  * selector. The wrapper is `display: contents`, so it adds no box and cannot affect layout.
  */
-export default function ApplicationsStyleScope({ children }: { children: ReactNode }) {
+export default function ApplicationsStyleScope({ children }: Readonly<{ children: ReactNode }>) {
   return <div className={APPLICATIONS_STYLE_SCOPE}>{children}</div>
 }
