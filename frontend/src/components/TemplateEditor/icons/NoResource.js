@@ -1,6 +1,4 @@
 /* Copyright Contributors to the Open Cluster Management project */
-import React from 'react'
-
 export const NoResourceIcon = () => (
   <svg width="250px" height="200px" viewBox="0 0 729 729">
     <defs>
