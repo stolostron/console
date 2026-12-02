@@ -13,12 +13,11 @@ export const ControlPanelHelperText = (props: {
   const { controlId, control, controlData, i18n } = props
   const { exception, tip } = control
   const { info } = useDynamicPropertyValues(control, controlData, i18n, ['info'])
-  return (
-    <AcmHelperText
-      controlId={controlId}
-      helperText={info ?? tip}
-      validated={exception ? 'error' : info ? 'default' : undefined}
-      error={exception}
-    />
-  )
+
+  if (exception) {
+    return <AcmHelperText controlId={controlId} helperText={undefined} validated="error" error={exception} />
+  }
+
+  // Prefer info over tip; both use PatternFly FormHelperText via AcmHelperText (theme-safe).
+  return <AcmHelperText controlId={controlId} helperText={info || tip} validated={undefined} error={undefined} />
 }
