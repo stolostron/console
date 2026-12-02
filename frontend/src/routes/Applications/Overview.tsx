@@ -47,17 +47,15 @@ import {
   ArgoApplication,
   ArgoApplicationApiVersion,
   ArgoApplicationKind,
-  Channel,
   DiscoveredArgoApplicationDefinition,
   getApiVersionResourceGroup,
   IResource,
   IUIResource,
   OCPAppResource,
   StatusColumn,
-  Subscription,
 } from '../../resources'
 import { filterLabelFn, getISOStringTimestamp } from '../../resources/utils'
-import { useSharedValue, useSharedAtoms } from '../../shared-atoms'
+
 import {
   AcmButton,
   AcmDropdown,
@@ -76,15 +74,12 @@ import { useAllClusters } from '../Infrastructure/Clusters/ManagedClusters/compo
 import { DeleteResourceModal, IDeleteResourceModalProps } from './components/DeleteResourceModal'
 import { argoAppSetQueryString } from './CreateArgoApplication/actions'
 import {
-  getAnnotation,
-  getAppChildResources,
   getClusterCount,
   getClusterCountField,
   getClusterCountSearchLink,
   getClusterCountString,
   getResourceTimestamp,
   getSearchLink,
-  hostingSubAnnotationStr,
   isResourceTypeOf,
   getApplicationModel,
 } from './helpers/resource-helper'
@@ -347,7 +342,7 @@ export function exportApplicationStatusGroup(resource: IResource, type: 'health'
   return '-'
 }
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-export const getApplicationRepos = (resource: IResource, _subscriptions?: Subscription[], _channels?: Channel[]) => {
+export const getApplicationRepos = (resource: IResource, ..._rest: unknown[]) => {
   if (resource.apiVersion !== ArgoApplicationApiVersion) {
     return undefined
   }
@@ -405,13 +400,8 @@ export function truncateSourceName(name: string, maxLength = MAX_SOURCE_NAME_LEN
 }
 
 /** Unique display names for application sources (Argo/Subscription path, or helm chart as fallback). */
-/* eslint-disable @typescript-eslint/no-unused-vars */
-export function getApplicationSourceNames(
-  resource: IResource,
-  _subscriptions?: Subscription[],
-  _channels?: Channel[]
-): string[] {
-  /* eslint-enable @typescript-eslint/no-unused-vars */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function getApplicationSourceNames(resource: IResource, ..._rest: unknown[]): string[] {
   const repos = getApplicationRepos(resource) ?? []
   const names: string[] = []
   const seen = new Set<string>()
@@ -428,14 +418,9 @@ export function getApplicationSourceNames(
   return names
 }
 
-export function ApplicationSourcesCell(props: {
-  resource: IResource
-  subscriptions: Subscription[]
-  channels: Channel[]
-  search: string
-}) {
+export function ApplicationSourcesCell(props: Readonly<{ resource: IResource; search: string }>) {
   const { t } = useTranslation()
-  const sourceNames = getApplicationSourceNames(props.resource, props.subscriptions, props.channels)
+  const sourceNames = getApplicationSourceNames(props.resource)
 
   if (sourceNames.length === 0) {
     return <span>-</span>
@@ -490,6 +475,10 @@ function ApplicationModelCell({ resource }: Readonly<{ resource: IApplicationRes
   return <span>-</span>
 }
 
+function renderApplicationSourcesCell(resource: IResource, search: string) {
+  return <ApplicationSourcesCell resource={resource} search={search} />
+}
+
 function renderApplicationModelCell(resource: IApplicationResource) {
   return <ApplicationModelCell resource={resource} />
 }
@@ -505,12 +494,7 @@ export default function ApplicationsOverview() {
 
 function ApplicationsOverviewContent() {
   const { t } = useTranslation()
-  const { applicationsState, channelsState, placementsState, subscriptionsState } = useSharedAtoms()
 
-  const applications = useSharedValue(applicationsState)
-  const subscriptions = useSharedValue(subscriptionsState)
-  const channels = useSharedValue(channelsState)
-  const placements = useSharedValue(placementsState)
   const { acmExtensions } = useContext(PluginContext)
   const { dataContext } = useContext(PluginContext)
   const { backendUrl } = useContext(dataContext)
@@ -545,7 +529,7 @@ function ApplicationsOverviewContent() {
         resourceMap[repo.type] = repo.type
       })
 
-      const sourcesText = getApplicationSourceNames(tableItem, subscriptions, channels).join(', ')
+      const sourcesText = getApplicationSourceNames(tableItem).join(', ')
 
       const transformedNamespace = getAppNamespace(tableItem)
 
@@ -609,7 +593,7 @@ function ApplicationsOverviewContent() {
         ...transformedObject,
       }
     },
-    [channels, localCluster, subscriptions, t]
+    [localCluster, t]
   )
 
   const resultView = useAggregate(SupportedAggregate.applications, requestedView)
@@ -756,19 +740,12 @@ function ApplicationsOverviewContent() {
       },
       {
         header: t('Sources'),
-        cell: (resource, search) => (
-          <ApplicationSourcesCell
-            resource={resource}
-            subscriptions={subscriptions}
-            channels={channels}
-            search={search}
-          />
-        ),
+        cell: renderApplicationSourcesCell,
         tooltip: t('Source path or chart name from the application repository.'),
         sort: 'transformed.sourcesText',
         search: 'transformed.sourcesText',
         exportContent: (resource) => {
-          const sourceNames = getApplicationSourceNames(resource, subscriptions, channels)
+          const sourceNames = getApplicationSourceNames(resource)
           return sourceNames.length > 0 ? sourceNames.join(', ') : undefined
         },
         id: 'sources',
@@ -861,7 +838,7 @@ function ApplicationsOverviewContent() {
         isFirstVisitChecked: false,
       },
     ],
-    [t, extensionColumns, systemAppNSPrefixes, localCluster, subscriptions, channels]
+    [t, extensionColumns, systemAppNSPrefixes, localCluster]
   )
   const filters = useMemo(
     () => [
@@ -1002,7 +979,7 @@ function ApplicationsOverviewContent() {
 
   const navigate = useNavigate()
   const canCreateApplication = useIsAnyNamespaceAuthorized(rbacCreate(ApplicationDefinition))
-  const canDeleteApplication = useIsAnyNamespaceAuthorized(rbacDelete(ApplicationDefinition))
+
   const canCreateApplicationSet = useIsAnyNamespaceAuthorized(rbacCreate(ApplicationSetDefinition))
   const canDeleteApplicationSet = useIsAnyNamespaceAuthorized(rbacDelete(ApplicationSetDefinition))
   const { hasGitOpsCluster, isArgoCDAgentModeEnabled, isPushModelEnabled } = useApplicationGitOpsMode()
@@ -1106,34 +1083,19 @@ function ApplicationsOverviewContent() {
         })
       }
 
-      if (isResourceTypeOf(resource, ApplicationDefinition) || isResourceTypeOf(resource, ApplicationSetDefinition)) {
+      if (isResourceTypeOf(resource, ApplicationSetDefinition)) {
+        const appSetPlacementData = (resource as IUIResource)?.uidata?.appSetPlacementData ?? ['', []]
         actions.push({
           id: 'deleteApplication',
           title: t('Delete application'),
           click: () => {
-            const appChildResources =
-              resource.kind === ApplicationKind
-                ? getAppChildResources(resource, applications, subscriptions, placements, channels, localCluster)
-                : [[], []]
-            /* istanbul ignore else */
-            const appSetPlacementData = (resource as IUIResource)?.uidata?.appSetPlacementData ?? ['', []]
-            const hostingSubAnnotation = getAnnotation(resource, hostingSubAnnotationStr)
-            let modalWarnings: string | undefined
-            if (hostingSubAnnotation) {
-              const subName = hostingSubAnnotation.split('/')[1]
-              modalWarnings = t(
-                'This application is deployed by the subscription {{subName}}. The delete action might be reverted when resources are reconciled with the resource repository.',
-                { subName }
-              )
-            }
             setModalProps({
               open: true,
-              canRemove: resource.kind === ApplicationSetKind ? canDeleteApplicationSet : canDeleteApplication,
+              canRemove: canDeleteApplicationSet,
               resource: resource,
-              warnings: modalWarnings,
               loading: false,
-              selected: appChildResources[0], // children
-              shared: appChildResources[1], // shared children
+              selected: [],
+              shared: [],
               appSetPlacement: appSetPlacementData[0] as string,
               appSetsSharingPlacement: appSetPlacementData[1] as string[],
               appKind: resource.kind,
@@ -1150,7 +1112,7 @@ function ApplicationsOverviewContent() {
               t,
             })
           },
-          isDisabled: resource.kind === ApplicationSetKind ? !canDeleteApplicationSet : !canDeleteApplication,
+          isDisabled: !canDeleteApplicationSet,
         })
       }
 
@@ -1177,19 +1139,7 @@ function ApplicationsOverviewContent() {
 
       return actions
     },
-    [
-      t,
-      acmExtensions,
-      navigate,
-      canDeleteApplicationSet,
-      canDeleteApplication,
-      applications,
-      subscriptions,
-      placements,
-      channels,
-      canCreateApplication,
-      localCluster,
-    ]
+    [t, acmExtensions, navigate, canDeleteApplicationSet, canCreateApplication, localCluster]
   )
 
   const appCreationButton = useMemo(() => {

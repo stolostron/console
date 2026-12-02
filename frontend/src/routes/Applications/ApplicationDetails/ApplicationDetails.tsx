@@ -207,23 +207,23 @@ export default function ApplicationDetailsPage() {
 
     if (applicationData && !isArgoApp && !isOCPApp && !isFluxApp) {
       const selectedApp = applicationData?.application.app
-      actions.push({
-        id: 'edit-application',
-        text: t('Edit application'),
-        click: () => {
-          if (isAppSet) {
+      if (isAppSet) {
+        actions.push({
+          id: 'edit-application',
+          text: t('Edit application'),
+          click: () => {
             void navigate(
               NavigationPath.editApplicationArgo
                 .replace(namespaceString, selectedApp.metadata?.namespace)
                 .replace(nameString, selectedApp.metadata?.name)
             )
-          }
-        },
-        rbac: [
-          selectedApp &&
-            rbacPatch(selectedApp, selectedApp?.metadata.namespace ?? '', selectedApp?.metadata.name ?? ''),
-        ],
-      })
+          },
+          rbac: [
+            selectedApp &&
+              rbacPatch(selectedApp, selectedApp?.metadata.namespace ?? '', selectedApp?.metadata.name ?? ''),
+          ],
+        })
+      }
       actions.push({
         id: 'delete-application',
         text: t('Delete application'),

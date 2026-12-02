@@ -72,8 +72,6 @@ describe('getApplicationSourceNames', () => {
     render(
       createElement(ApplicationSourcesCell, {
         resource: gitApplication,
-        subscriptions: mockSubscriptions,
-        channels: mockChannels,
         search: 'hello',
       })
     )
