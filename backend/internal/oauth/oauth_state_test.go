@@ -115,15 +115,12 @@ func TestCallback_RejectsInvalidStateBeforeDiscovery(t *testing.T) {
 			if rec.Code != http.StatusBadRequest || rec.Body.String() != "Invalid OAuth state\n" {
 				t.Fatalf("status %d body %q", rec.Code, rec.Body.String())
 			}
-			if rec.Header().Get("Location") != "" {
-				t.Fatal("invalid state must not redirect")
+			if rec.Header().Get("Location") != "" || rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("invalid state must not redirect or be cached")
 			}
-			for _, cookie := range rec.Result().Cookies() {
-				if cookie.Name == auth.AccessTokenCookie {
-					t.Fatal("invalid state must not set an access token")
-				}
+			if len(rec.Result().Cookies()) != 0 {
+				t.Fatal("invalid state must not change cookies")
 			}
-			assertStateCookieCleared(t, rec)
 		})
 	}
 }
@@ -179,13 +176,14 @@ func testStateCookieScenario(
 	if err != nil {
 		t.Fatal(err)
 	}
+	latestCallbackURL := ""
 	if scenario == "expired" {
 		client.Jar.SetCookies(origin, []*http.Cookie{{
 			Name: "acm-oauth-state", Path: "/", Expires: time.Now().Add(-time.Minute),
 		}})
 	}
 	if scenario == "superseded" {
-		startStateCookieLogin(t, client, baseURL)
+		latestCallbackURL = startStateCookieLogin(t, client, baseURL)
 	}
 	wantExchanges := exchanges.Load()
 	callback := getOAuthResponse(t, client, callbackURL)
@@ -198,14 +196,20 @@ func testStateCookieScenario(
 	if exchanges.Load() != wantExchanges {
 		t.Fatal("only a valid callback must exchange its code")
 	}
-	for _, cookie := range client.Jar.Cookies(origin) {
-		if cookie.Name == "acm-oauth-state" {
-			t.Fatal("callback must consume the pending state cookie")
-		}
-	}
 	assertRejectedStateCallback(t, getOAuthResponse(t, client, callbackURL))
+	if latestCallbackURL != "" {
+		// Rejecting the older login must leave the newer login able to complete.
+		assertSuccessfulStateCallback(t, getOAuthResponse(t, client, latestCallbackURL))
+		wantExchanges++
+		assertRejectedStateCallback(t, getOAuthResponse(t, client, latestCallbackURL))
+	}
 	if exchanges.Load() != wantExchanges {
 		t.Fatal("rejected callbacks must not exchange a code")
+	}
+	for _, cookie := range client.Jar.Cookies(origin) {
+		if cookie.Name == "acm-oauth-state" {
+			t.Fatal("a matching callback must consume the pending state cookie")
+		}
 	}
 }
 
@@ -231,6 +235,9 @@ func getOAuthResponse(t *testing.T, client *http.Client, requestURL string) *htt
 		t.Fatal(err)
 	}
 	response.Body.Close()
+	if response.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("OAuth responses must not be cached")
+	}
 	return response
 }
 
@@ -261,10 +268,8 @@ func assertRejectedStateCallback(t *testing.T, response *http.Response) {
 	if response.StatusCode != http.StatusBadRequest || response.Header.Get("Location") != "" {
 		t.Fatalf("rejected callback status %d, redirect %q", response.StatusCode, response.Header.Get("Location"))
 	}
-	for _, cookie := range response.Cookies() {
-		if cookie.Name == auth.AccessTokenCookie {
-			t.Fatal("rejected callback must not set an access token")
-		}
+	if len(response.Cookies()) != 0 {
+		t.Fatal("rejected callback must not change cookies")
 	}
 }
 

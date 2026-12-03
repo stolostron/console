@@ -227,7 +227,9 @@ func TestCallback_Errors(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("no query status %d", rec.Code)
 	}
-	assertStateCookieCleared(t, rec)
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatal("invalid state must not change cookies")
+	}
 
 	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMEJSON)

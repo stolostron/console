@@ -266,16 +266,17 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 // Callback validates login state before exchanging the code and setting the access cookie.
 func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	cookie, err := r.Cookie(oauthStateCookie)
 	states := r.URL.Query()["state"]
-	// Consume the pending login on every callback, including errors.
-	h.setStateCookie(w, r, "")
-	w.Header().Set("Cache-Control", "no-store")
-	if err != nil || len(states) != 1 || states[0] == "" ||
-		subtle.ConstantTimeCompare([]byte(states[0]), []byte(cookie.Value)) != 1 {
+	matched := err == nil && len(states) == 1 && states[0] != "" &&
+		subtle.ConstantTimeCompare([]byte(states[0]), []byte(cookie.Value)) == 1
+	if !matched {
 		http.Error(w, "Invalid OAuth state", http.StatusBadRequest)
 		return
 	}
+	// One-time use. Drop this login before discovery or token exchange.
+	h.setStateCookie(w, r, "")
 	code := r.URL.Query().Get("code")
 	info, err := h.endpoints(r.Context())
 	if err != nil {
