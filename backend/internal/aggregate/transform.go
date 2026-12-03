@@ -121,12 +121,7 @@ func getTransform(
 
 // getApplicationSources mirrors the Sources column's display values: source
 // paths, Helm chart names, or Subscription package names.
-func getApplicationSources(
-	obj map[string]any,
-	typ string,
-	subscriptions []map[string]any,
-	channels []map[string]any,
-) []string {
+func getApplicationSources(obj map[string]any, typ string) []string {
 	switch typ {
 	case kindArgo:
 		if source := nestedMap(obj, "spec", "source"); source != nil {
@@ -253,20 +248,17 @@ func getAppStatusScore(clusters []string, statuses StatusMap, index int) int {
 }
 
 // transform converts raw unstructured objects into App rows with Transform
-// projections. It merges subscription labels, resolves cluster lists, and
-// optionally populates uidMap for merge-on-refresh updates.
+// projections. It resolves cluster lists and optionally populates uidMap
+// for merge-on-refresh updates.
 func (e *Engine) transform(items []map[string]any, statusMap map[string]StatusMap, isRemote bool, local *Cluster, clusters []Cluster, uidMap map[string]App) []App {
-	subs := e.listKind("apps.open-cluster-management.io/v1", "Subscription")
-	channels := e.listKind("apps.open-cluster-management.io/v1", "Channel")
-	placements := e.listKind("cluster.open-cluster-management.io/v1beta1", "PlacementDecision")
 	out := make([]App, 0, len(items))
 	for _, raw := range items {
 		app := cloneMap(raw)
 		typ := getApplicationType(app, e.systemPrefixes)
-		cls := e.applicationClusters(app, typ, subs, placements, local, clusters)
+		cls := e.applicationClusters(app, typ, local, clusters)
 		row := App{
 			Object:    app,
-			Transform: getTransform(app, typ, statusMap, cls, getApplicationSources(app, typ, subs, channels)),
+			Transform: getTransform(app, typ, statusMap, cls, getApplicationSources(app, typ)),
 		}
 		remote := isRemote
 		if remote {

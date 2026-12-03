@@ -127,7 +127,7 @@ func TestGetApplicationSources(t *testing.T) {
 			"source": map[string]any{"repoURL": "https://example.com/repo.git", "path": " helloworld "},
 		},
 	}
-	if got := getApplicationSources(argo, kindArgo, nil, nil); len(got) != 1 || got[0] != "helloworld" {
+	if got := getApplicationSources(argo, kindArgo); len(got) != 1 || got[0] != "helloworld" {
 		t.Fatalf("argo sources %+v", got)
 	}
 
@@ -138,7 +138,7 @@ func TestGetApplicationSources(t *testing.T) {
 			"source": map[string]any{"repoURL": "https://charts.example.com", "path": " ", "chart": "fallback-chart"},
 		},
 	}
-	if got := getApplicationSources(argo, kindArgo, nil, nil); len(got) != 1 || got[0] != "fallback-chart" {
+	if got := getApplicationSources(argo, kindArgo); len(got) != 1 || got[0] != "fallback-chart" {
 		t.Fatalf("argo chart fallback %+v", got)
 	}
 
@@ -157,7 +157,7 @@ func TestGetApplicationSources(t *testing.T) {
 			},
 		},
 	}
-	got := getApplicationSources(appSet, kindAppSet, nil, nil)
+	got := getApplicationSources(appSet, kindAppSet)
 	if len(got) != 2 || got[0] != "mortgage" || got[1] != "dependency-chart" {
 		t.Fatalf("appset sources %+v", got)
 	}

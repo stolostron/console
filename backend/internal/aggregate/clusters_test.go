@@ -175,7 +175,7 @@ func TestApplicationClustersPaths(t *testing.T) {
 	local := &Cluster{Name: "local-cluster"}
 	clusters := []Cluster{{Name: "local-cluster"}, {Name: "remote"}}
 	flux := map[string]any{"status": map[string]any{"cluster": "remote"}}
-	if cs := e.applicationClusters(flux, kindFlux, nil, nil, local, clusters); cs[0] != "remote" {
+	if cs := e.applicationClusters(flux, kindFlux, local, clusters); cs[0] != "remote" {
 		t.Fatalf("flux %v", cs)
 	}
 	pullSet := map[string]any{
@@ -193,7 +193,7 @@ func TestApplicationClustersPaths(t *testing.T) {
 	e.pulledAppSetMap = map[string][]map[string]any{
 		"argocd/set": {{"cluster": "remote-a"}, {"cluster": "remote-b"}},
 	}
-	got := e.applicationClusters(pullSet, kindAppSet, nil, nil, local, clusters)
+	got := e.applicationClusters(pullSet, kindAppSet, local, clusters)
 	if len(got) != 2 {
 		t.Fatalf("pull %v", got)
 	}

@@ -162,8 +162,8 @@ func (e *Engine) clusterMap() map[string]map[string]any {
 
 // applicationClusters resolves the target clusters for an application based on
 // its type: Flux/OCP use status.cluster, Argo uses spec.destination, AppSet
-// uses push/pull model, and Subscription uses PlacementDecisions.
-func (e *Engine) applicationClusters(obj map[string]any, typ string, subscriptions, placementDecisions []map[string]any, local *Cluster, clusters []Cluster) []string {
+// uses push/pull model. Other types default to the hub cluster.
+func (e *Engine) applicationClusters(obj map[string]any, typ string, local *Cluster, clusters []Cluster) []string {
 	switch typ {
 	case kindFlux, kindOpenShift, kindOpenShiftDefault:
 		if st, _ := obj["status"].(map[string]any); st != nil {
