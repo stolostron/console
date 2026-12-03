@@ -9,10 +9,6 @@ import {
   CardHeader,
   CardTitle,
   Checkbox,
-  DescriptionList,
-  DescriptionListDescription,
-  DescriptionListGroup,
-  DescriptionListTerm,
   Divider,
   Dropdown,
   DropdownItem,
@@ -20,44 +16,18 @@ import {
   Icon,
   Label,
   LabelGroup,
-  List,
-  ListItem,
   MenuToggle,
   Popover,
   Split,
   SplitItem,
 } from '@patternfly/react-core'
-import { EllipsisVIcon, ExternalLinkAltIcon, OutlinedQuestionCircleIcon } from '@patternfly/react-icons'
+import { EllipsisVIcon, ExternalLinkAltIcon } from '@patternfly/react-icons'
 import { useState } from 'react'
 import { useTranslation } from '~/lib/acm-i18next'
-import { CatalogCardItemType, CatalogItemAction, ICatalogCard, ICatalogCardListItem } from './catalogTypes'
-
-function CardList({ items, icon }: Readonly<{ items: ICatalogCardListItem[]; icon?: React.ReactNode }>) {
-  return (
-    <List isPlain>
-      {items.map((item, index) => (
-        <ListItem key={`CardList-${index}`} icon={item.icon ?? icon} style={{ opacity: 0.85 }}>
-          {item.text}
-          {item.help && (
-            <Popover headerContent={item.helpTitle} bodyContent={item.help}>
-              <Button
-                icon={<OutlinedQuestionCircleIcon />}
-                variant="link"
-                onClick={(event) => event.stopPropagation()}
-                style={{ padding: 0, marginLeft: 'var(--pf-t--global--spacer--sm)', verticalAlign: 'middle' }}
-              />
-            </Popover>
-          )}
-          {item.subTitles?.map((subTitle) => (
-            <p key={subTitle} style={{ margin: 0, lineHeight: 2, paddingLeft: 'var(--pf-t--global--spacer--md)' }}>
-              - {subTitle}
-            </p>
-          ))}
-        </ListItem>
-      ))}
-    </List>
-  )
-}
+import { usesHorizontalFacts } from './catalogCardItemUtils'
+import { CatalogItemAction, ICatalogCard } from './catalogTypes'
+import { renderHorizontalFactItems } from './renderHorizontalFactItems'
+import { renderLegacyCardItems } from './renderLegacyCardItems'
 
 export function AcmCatalogCard({
   card,
@@ -77,6 +47,7 @@ export function AcmCatalogCard({
   const disabled = !card.onClick
   const showDropdown = !!itemActions?.length
   const fadedStyle = { opacity: disabled ? 0.5 : undefined }
+  const learnMoreLabel = card.learnMoreLabel ?? t('Learn more')
 
   return (
     <Card
@@ -200,29 +171,7 @@ export function AcmCatalogCard({
       </CardHeader>
       {card.items && (
         <CardBody style={{ paddingTop: 0, ...fadedStyle }}>
-          <DescriptionList>
-            {card.items.map((item, index) =>
-              item.type === CatalogCardItemType.Description ? (
-                <DescriptionList key={`descriptionlist-${index}`}>
-                  <DescriptionListGroup>
-                    <span style={{ opacity: 0.9 }}>{item.description}</span>
-                  </DescriptionListGroup>
-                </DescriptionList>
-              ) : (
-                <DescriptionList
-                  key={`descriptionlist-${index}`}
-                  orientation={item.horizontal ? { sm: 'horizontal' } : undefined}
-                >
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>{item.title}</DescriptionListTerm>
-                    <DescriptionListDescription>
-                      <CardList icon={item.icon} items={item.items} />
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                </DescriptionList>
-              )
-            )}
-          </DescriptionList>
+          {usesHorizontalFacts(card.items) ? renderHorizontalFactItems(card.items) : renderLegacyCardItems(card.items)}
         </CardBody>
       )}
       {(card.labels || card.learnMore) && (
@@ -244,14 +193,16 @@ export function AcmCatalogCard({
             {card.learnMore && (
               <Button
                 variant="link"
+                component="a"
+                href={card.learnMore}
+                target="_blank"
+                rel="noopener noreferrer"
                 icon={<ExternalLinkAltIcon />}
+                iconPosition="right"
                 isInline
-                onClick={(event) => {
-                  event.stopPropagation()
-                  window.open(card.learnMore, '_blank', 'noopener,noreferrer')
-                }}
+                onClick={(event) => event.stopPropagation()}
               >
-                {t('Learn more')}
+                {learnMoreLabel}
               </Button>
             )}
           </div>
