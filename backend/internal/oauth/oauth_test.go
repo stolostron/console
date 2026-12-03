@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -91,8 +92,9 @@ func TestLoginRedirect_OpenShift(t *testing.T) {
 	if q.Get("scope") != "user:full" {
 		t.Fatalf("scope %q", q.Get("scope"))
 	}
-	if _, ok := q["state"]; !ok {
-		t.Fatal("expected empty state param")
+	cookie := responseCookie(t, rec, "acm-oauth-state")
+	if q.Get("state") == "" || q.Get("state") != cookie.Value {
+		t.Fatal("authorization state must match the login cookie")
 	}
 }
 
@@ -116,6 +118,9 @@ func TestLoginRedirect_OIDCScope(t *testing.T) {
 	u, _ := url.Parse(rec.Header().Get("Location"))
 	if u.Query().Get("scope") != "openid" {
 		t.Fatalf("scope %q", u.Query().Get("scope"))
+	}
+	if state := u.Query().Get("state"); state == "" || state != responseCookie(t, rec, "acm-oauth-state").Value {
+		t.Fatal("OIDC authorization state must match the login cookie")
 	}
 }
 
@@ -149,7 +154,7 @@ func TestCallback_SetsCookieAndRedirects(t *testing.T) {
 		},
 	})
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/login/callback?code=the-code", nil)
+	req := callbackRequest(t, h, "the-code")
 	h.Callback(rec, req)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("status %d body %s", rec.Code, rec.Body.Bytes())
@@ -157,7 +162,7 @@ func TestCallback_SetsCookieAndRedirects(t *testing.T) {
 	if rec.Header().Get("Location") != "https://localhost:3000" {
 		t.Fatalf("location %q", rec.Header().Get("Location"))
 	}
-	cookie := rec.Header().Get("Set-Cookie")
+	cookie := responseCookie(t, rec, auth.AccessTokenCookie).String()
 	if !strings.HasPrefix(cookie, auth.AccessTokenCookie+"=sha256~user-token;") {
 		t.Fatalf("cookie %q", cookie)
 	}
@@ -176,6 +181,7 @@ func TestCallback_SetsCookieAndRedirects(t *testing.T) {
 	if posted.Get("client_id") != "cid" || posted.Get("client_secret") != "csecret" {
 		t.Fatalf("client fields %v", posted)
 	}
+	assertStateCookieCleared(t, rec)
 }
 
 func TestCallback_ProductionSecureCookieAndIDToken(t *testing.T) {
@@ -196,17 +202,18 @@ func TestCallback_ProductionSecureCookieAndIDToken(t *testing.T) {
 		},
 	})
 	rec := httptest.NewRecorder()
-	h.Callback(rec, httptest.NewRequest(http.MethodGet, "/login/callback?code=x", nil))
+	h.Callback(rec, callbackRequest(t, h, "x"))
 	if rec.Code != http.StatusFound {
 		t.Fatalf("status %d", rec.Code)
 	}
-	cookie := rec.Header().Get("Set-Cookie")
-	if !strings.Contains(cookie, auth.AccessTokenCookie+"=header.payload.sig;") {
-		t.Fatalf("cookie %q", cookie)
+	cookie := responseCookie(t, rec, auth.AccessTokenCookie)
+	if cookie.Value != "header.payload.sig" {
+		t.Fatalf("unexpected ID token cookie")
 	}
-	if !strings.Contains(cookie, " Secure;") {
-		t.Fatalf("production cookie must be Secure: %q", cookie)
+	if !cookie.Secure {
+		t.Fatal("production cookie must be Secure")
 	}
+	assertStateCookieCleared(t, rec)
 }
 
 func TestCallback_Errors(t *testing.T) {
@@ -217,9 +224,10 @@ func TestCallback_Errors(t *testing.T) {
 	})
 	rec := httptest.NewRecorder()
 	h.Callback(rec, httptest.NewRequest(http.MethodGet, "/login/callback", nil))
-	if rec.Code != http.StatusInternalServerError {
+	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("no query status %d", rec.Code)
 	}
+	assertStateCookieCleared(t, rec)
 
 	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMEJSON)
@@ -232,9 +240,47 @@ func TestCallback_Errors(t *testing.T) {
 		},
 	})
 	rec = httptest.NewRecorder()
-	h.Callback(rec, httptest.NewRequest(http.MethodGet, "/login/callback?code=z", nil))
+	h.Callback(rec, callbackRequest(t, h, "z"))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("missing token status %d", rec.Code)
+	}
+	assertStateCookieCleared(t, rec)
+}
+
+func responseCookie(t *testing.T, rec *httptest.ResponseRecorder, name string) *http.Cookie {
+	t.Helper()
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == name {
+			return cookie
+		}
+	}
+	t.Fatalf("response did not set cookie %s", name)
+	return nil
+}
+
+// callbackRequest starts a real handler login so callback tests use its generated state.
+func callbackRequest(t *testing.T, h *oauth.Handler, code string) *http.Request {
+	t.Helper()
+	login := httptest.NewRecorder()
+	h.Login(login, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if login.Code != http.StatusFound {
+		t.Fatalf("login status %d", login.Code)
+	}
+	cookie := responseCookie(t, login, "acm-oauth-state")
+	query := url.Values{"code": {code}, "state": {cookie.Value}}
+	req := httptest.NewRequest(http.MethodGet, "/login/callback?"+query.Encode(), nil)
+	req.AddCookie(cookie)
+	return req
+}
+
+func assertStateCookieCleared(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	cookie := responseCookie(t, rec, "acm-oauth-state")
+	if cookie.Value != "" || cookie.MaxAge != -1 || !cookie.Expires.Before(time.Now()) {
+		t.Fatalf("state cookie was not expired: %s", cookie)
+	}
+	if cookie.Path != "/" || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("cleared state cookie attributes: %s", cookie)
 	}
 }
 
