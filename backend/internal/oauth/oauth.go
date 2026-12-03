@@ -271,7 +271,8 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	// Consume the pending login on every callback, including errors.
 	h.setStateCookie(w, r, "")
 	w.Header().Set("Cache-Control", "no-store")
-	if err != nil || len(states) != 1 || states[0] == "" || subtle.ConstantTimeCompare([]byte(states[0]), []byte(cookie.Value)) != 1 {
+	if err != nil || len(states) != 1 || states[0] == "" ||
+		subtle.ConstantTimeCompare([]byte(states[0]), []byte(cookie.Value)) != 1 {
 		http.Error(w, "Invalid OAuth state", http.StatusBadRequest)
 		return
 	}

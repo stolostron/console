@@ -82,10 +82,22 @@ func TestCallback_RejectsInvalidStateBeforeDiscovery(t *testing.T) {
 		{name: "missing state", query: "code=test", cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"}},
 		{name: "empty state", query: "code=test&state=", cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"}},
 		{name: "both empty", query: "code=test&state=", cookie: &http.Cookie{Name: "acm-oauth-state"}},
-		{name: "mismatched state", query: "code=test&state=another", cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"}},
-		{name: "different length", query: "code=test&state=x", cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"}},
-		{name: "duplicate state", query: "code=test&state=pending&state=pending", cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"}},
-		{name: "conflicting state", query: "code=test&state=pending&state=another", cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"}},
+		{
+			name: "mismatched state", query: "code=test&state=another",
+			cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"},
+		},
+		{
+			name: "different length", query: "code=test&state=x",
+			cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"},
+		},
+		{
+			name: "duplicate state", query: "code=test&state=pending&state=pending",
+			cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"},
+		},
+		{
+			name: "conflicting state", query: "code=test&state=pending&state=another",
+			cookie: &http.Cookie{Name: "acm-oauth-state", Value: "pending"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := oauth.New(oauth.Options{
@@ -147,81 +159,112 @@ func TestCallback_StateCookieLifecycle(t *testing.T) {
 
 			for _, scenario := range []string{"success", "expired", "superseded"} {
 				t.Run(scenario, func(t *testing.T) {
-					login, getErr := client.Get(console.URL + prefix + "/login")
-					if getErr != nil {
-						t.Fatal(getErr)
-					}
-					login.Body.Close()
-					if login.StatusCode != http.StatusFound {
-						t.Fatalf("login status %d", login.StatusCode)
-					}
-					location, parseErr := login.Location()
-					if parseErr != nil {
-						t.Fatal(parseErr)
-					}
-					query := url.Values{"code": {"test-code"}, "state": {location.Query().Get("state")}}
-					callbackURL := console.URL + prefix + "/login/callback?" + query.Encode()
-					if scenario == "expired" {
-						origin, _ := url.Parse(console.URL)
-						jar.SetCookies(origin, []*http.Cookie{{
-							Name: "acm-oauth-state", Value: query.Get("state"), Path: "/", Expires: time.Now().Add(-time.Minute),
-						}})
-					}
-					if scenario == "superseded" {
-						newLogin, loginErr := client.Get(console.URL + prefix + "/login")
-						if loginErr != nil {
-							t.Fatal(loginErr)
-						}
-						newLogin.Body.Close()
-					}
-					before := exchanges.Load()
-					callback, callbackErr := client.Get(callbackURL)
-					if callbackErr != nil {
-						t.Fatal(callbackErr)
-					}
-					callback.Body.Close()
-					wantStatus := http.StatusBadRequest
-					if scenario == "success" {
-						wantStatus = http.StatusFound
-						if callback.Header.Get("Location") != "https://console.example" {
-							t.Fatalf("callback redirect %q", callback.Header.Get("Location"))
-						}
-						if exchanges.Load() != before+1 {
-							t.Fatal("valid callback must exchange its code")
-						}
-						var accessCookie bool
-						for _, cookie := range callback.Cookies() {
-							if cookie.Name == auth.AccessTokenCookie && cookie.Value == "test-token" {
-								accessCookie = true
-								break
-							}
-						}
-						if !accessCookie {
-							t.Fatal("successful callback must also set the access cookie")
-						}
-					} else if exchanges.Load() != before {
-						t.Fatal("expired or superseded login must not exchange a code")
-					}
-					if callback.StatusCode != wantStatus {
-						t.Fatalf("callback status %d, want %d", callback.StatusCode, wantStatus)
-					}
-					origin, _ := url.Parse(console.URL)
-					for _, cookie := range jar.Cookies(origin) {
-						if cookie.Name == "acm-oauth-state" {
-							t.Fatal("callback must consume the pending state cookie")
-						}
-					}
-					replay, replayErr := client.Get(callbackURL)
-					if replayErr != nil {
-						t.Fatal(replayErr)
-					}
-					replay.Body.Close()
-					if replay.StatusCode != http.StatusBadRequest {
-						t.Fatalf("callback without the consumed cookie returned %d", replay.StatusCode)
-					}
+					testStateCookieScenario(t, client, console.URL+prefix, &exchanges, scenario)
 				})
 			}
 		})
+	}
+}
+
+func testStateCookieScenario(
+	t *testing.T,
+	client *http.Client,
+	baseURL string,
+	exchanges *atomic.Int32,
+	scenario string,
+) {
+	t.Helper()
+	callbackURL := startStateCookieLogin(t, client, baseURL)
+	origin, err := url.Parse(baseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scenario == "expired" {
+		client.Jar.SetCookies(origin, []*http.Cookie{{
+			Name: "acm-oauth-state", Path: "/", Expires: time.Now().Add(-time.Minute),
+		}})
+	}
+	if scenario == "superseded" {
+		startStateCookieLogin(t, client, baseURL)
+	}
+	wantExchanges := exchanges.Load()
+	callback := getOAuthResponse(t, client, callbackURL)
+	if scenario == "success" {
+		assertSuccessfulStateCallback(t, callback)
+		wantExchanges++
+	} else {
+		assertRejectedStateCallback(t, callback)
+	}
+	if exchanges.Load() != wantExchanges {
+		t.Fatal("only a valid callback must exchange its code")
+	}
+	for _, cookie := range client.Jar.Cookies(origin) {
+		if cookie.Name == "acm-oauth-state" {
+			t.Fatal("callback must consume the pending state cookie")
+		}
+	}
+	assertRejectedStateCallback(t, getOAuthResponse(t, client, callbackURL))
+	if exchanges.Load() != wantExchanges {
+		t.Fatal("rejected callbacks must not exchange a code")
+	}
+}
+
+// startStateCookieLogin uses the actual redirect state and browser cookie jar for a callback.
+func startStateCookieLogin(t *testing.T, client *http.Client, baseURL string) string {
+	t.Helper()
+	login := getOAuthResponse(t, client, baseURL+"/login")
+	if login.StatusCode != http.StatusFound {
+		t.Fatalf("login status %d", login.StatusCode)
+	}
+	location, err := login.Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{"code": {"test-code"}, "state": {location.Query().Get("state")}}
+	return baseURL + "/login/callback?" + query.Encode()
+}
+
+func getOAuthResponse(t *testing.T, client *http.Client, requestURL string) *http.Response {
+	t.Helper()
+	response, err := client.Get(requestURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	return response
+}
+
+func assertSuccessfulStateCallback(t *testing.T, response *http.Response) {
+	t.Helper()
+	if response.StatusCode != http.StatusFound || response.Header.Get("Location") != "https://console.example" {
+		t.Fatalf("callback status %d, redirect %q", response.StatusCode, response.Header.Get("Location"))
+	}
+	var accessCookie, stateCookie *http.Cookie
+	for _, cookie := range response.Cookies() {
+		switch cookie.Name {
+		case auth.AccessTokenCookie:
+			accessCookie = cookie
+		case "acm-oauth-state":
+			stateCookie = cookie
+		}
+	}
+	if accessCookie == nil || accessCookie.Value != "test-token" {
+		t.Fatal("successful callback must set the access cookie")
+	}
+	if stateCookie == nil || stateCookie.Value != "" || stateCookie.MaxAge != -1 {
+		t.Fatal("successful callback must expire the state cookie")
+	}
+}
+
+func assertRejectedStateCallback(t *testing.T, response *http.Response) {
+	t.Helper()
+	if response.StatusCode != http.StatusBadRequest || response.Header.Get("Location") != "" {
+		t.Fatalf("rejected callback status %d, redirect %q", response.StatusCode, response.Header.Get("Location"))
+	}
+	for _, cookie := range response.Cookies() {
+		if cookie.Name == auth.AccessTokenCookie {
+			t.Fatal("rejected callback must not set an access token")
+		}
 	}
 }
 
