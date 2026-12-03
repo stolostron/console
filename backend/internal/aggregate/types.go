@@ -311,6 +311,11 @@ func metaLabels(obj map[string]any) map[string]any {
 	return m
 }
 
+func metaAnnotations(obj map[string]any) map[string]any {
+	m, _ := metaMap(obj)["annotations"].(map[string]any)
+	return m
+}
+
 // kindOf extracts the top-level "kind" field from an unstructured object.
 func kindOf(obj map[string]any) string {
 	return strVal(obj["kind"])
