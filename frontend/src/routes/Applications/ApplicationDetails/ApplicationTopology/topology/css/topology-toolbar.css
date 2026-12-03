@@ -1,4 +1,4 @@
-.pf-v6-c-toolbar {
+:where(.applications-style-scope) .pf-v6-c-toolbar {
   padding: 10px 0 7px 14px;
   min-height: 40px;
 }

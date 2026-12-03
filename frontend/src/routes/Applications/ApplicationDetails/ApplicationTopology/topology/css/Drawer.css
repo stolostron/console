@@ -343,12 +343,16 @@
 .topologyDetails:hover .details-view-scrollbar {
   visibility: visible;
 }
-.pf-v6-c-drawer__panel .pf-v6-c-drawer__body.pf-m-no-padding .pf-v6-c-drawer__actions {
+:where(.applications-style-scope)
+  .pf-v6-c-drawer__panel
+  .pf-v6-c-drawer__body.pf-m-no-padding
+  .pf-v6-c-drawer__actions {
   display: flex;
   justify-content: flex-end;
 }
 
-.pf-v6-c-drawer__panel
+:where(.applications-style-scope)
+  .pf-v6-c-drawer__panel
   .pf-v6-c-drawer__body.pf-m-no-padding
   .pf-v6-c-drawer__actions
   .pf-v6-c-drawer__close

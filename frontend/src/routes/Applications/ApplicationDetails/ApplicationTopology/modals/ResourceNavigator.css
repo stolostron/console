@@ -77,6 +77,16 @@
   --pf-v6-c-drawer__content__body--PaddingInlineStart: 5px;
 }
 
+/*
+ * The YAML editor fills the drawer body. This used to come from the unscoped `.pf-v6-c-drawer__body`
+ * rule in ApplicationTopology.css; that rule is now scoped to the Applications routes, and this modal
+ * renders in a portal outside them, so the drawer body states it for itself (ACM-52090).
+ */
+.pf-v6-c-drawer__body.resource-modal-navigator-content {
+  display: flex;
+  flex-direction: column;
+}
+
 .resource-modal-navigator-panel,
 .resource-modal-navigator-panel .pf-v6-c-drawer__panel-main {
   height: 100%;

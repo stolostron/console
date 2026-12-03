@@ -15,8 +15,6 @@ import {
 } from '@patternfly/react-topology'
 import layoutFactory from './layout/layoutFactory'
 import getLayoutModel from './layout/layoutModel'
-import '@patternfly/patternfly/patternfly.css'
-import '@patternfly/patternfly/patternfly-addons.css'
 import componentFactory from './components/componentFactory'
 import { getNodeStyle } from './components/nodeStyle'
 import { NodeIcons } from './components/nodeIcons'
