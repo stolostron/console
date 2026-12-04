@@ -25,6 +25,8 @@ export interface DependencyResourceLocation {
   hubClusterName: string
   resourceClusterName: string
   resourceNamespace: string
+  /** Namespace where the policy framework stores policy resources, separate from the open template scope. */
+  policyFrameworkNamespace?: string
 }
 
 export interface NormalizedDependencyReference {
@@ -33,6 +35,8 @@ export interface NormalizedDependencyReference {
   kind: string
   name: string
   declaredNamespace?: string
+  /** Source Policy namespace used to resolve namespace-omitted dependencies declared by this Policy. */
+  sourcePolicyNamespace?: string
   required: PolicyDependency['compliance']
   sources: DependencySource[]
   lookup: {
@@ -41,6 +45,17 @@ export interface NormalizedDependencyReference {
     namespace: string
     name: string
   }
+}
+
+export interface PolicyTemplateDependencyGroup {
+  id: string
+  template: PolicyTemplateIdentity
+  references: NormalizedDependencyReference[]
+}
+
+export interface PolicyDependencyBranches {
+  policyWide: NormalizedDependencyReference[]
+  templates: PolicyTemplateDependencyGroup[]
 }
 
 export interface DependencyEvaluation {
@@ -68,16 +83,27 @@ function normalizeReference(
   dependency: PolicyDependency,
   source: DependencySource,
   sourcePolicyNamespace: string,
-  location: DependencyResourceLocation
+  location: DependencyResourceLocation,
+  isReplica: boolean
 ): NormalizedDependencyReference {
   const { group } = groupAndVersion(dependency.apiVersion)
   const declaredNamespace = dependency.namespace
   let lookup: NormalizedDependencyReference['lookup']
+  let dependencySourcePolicyNamespace: string | undefined
 
   if (group === POLICY_API_GROUP && dependency.kind === 'Policy' && dependency.apiVersion === POLICY_API_VERSION) {
-    const name = dependency.name.includes('.')
-      ? dependency.name
-      : `${declaredNamespace || sourcePolicyNamespace}.${dependency.name}`
+    const namespaceInCanonicalName = dependency.name.includes('.')
+      ? dependency.name.slice(0, dependency.name.indexOf('.'))
+      : undefined
+    const policyNamespace = declaredNamespace ?? namespaceInCanonicalName ?? sourcePolicyNamespace
+    dependencySourcePolicyNamespace = policyNamespace
+    const name = declaredNamespace
+      ? isReplica && dependency.name.startsWith(`${declaredNamespace}.`)
+        ? dependency.name
+        : `${declaredNamespace}.${dependency.name}`
+      : namespaceInCanonicalName
+        ? dependency.name
+        : `${policyNamespace}.${dependency.name}`
     lookup = {
       type: 'policy',
       clusterName: location.hubClusterName,
@@ -91,7 +117,7 @@ function normalizeReference(
     lookup = {
       type: 'resource',
       clusterName: location.resourceClusterName,
-      namespace: location.resourceNamespace,
+      namespace: location.policyFrameworkNamespace ?? location.resourceNamespace,
       name: dependency.name,
     }
   } else {
@@ -120,8 +146,29 @@ function normalizeReference(
     declaredNamespace,
     required: dependency.compliance,
     sources: [source],
+    sourcePolicyNamespace: dependencySourcePolicyNamespace,
     lookup,
   }
+}
+
+function normalizeDependencyList(
+  dependencies: PolicyDependency[],
+  source: DependencySource,
+  sourcePolicyNamespace: string,
+  location: DependencyResourceLocation,
+  isReplica: boolean
+): NormalizedDependencyReference[] {
+  const references = new Map<string, NormalizedDependencyReference>()
+  for (const dependency of dependencies) {
+    const reference = normalizeReference(dependency, source, sourcePolicyNamespace, location, isReplica)
+    const existing = references.get(reference.id)
+    if (existing) {
+      if (!existing.sources.includes(source)) existing.sources.push(source)
+    } else {
+      references.set(reference.id, reference)
+    }
+  }
+  return [...references.values()]
 }
 
 /**
@@ -132,7 +179,8 @@ export function normalizePolicyTemplateDependencies(
   policy: Policy,
   sourcePolicyNamespace: string,
   template: PolicyTemplateIdentity,
-  location: DependencyResourceLocation
+  location: DependencyResourceLocation,
+  isReplica = false
 ): NormalizedDependencyReference[] | undefined {
   const matchingTemplates = (policy.spec['policy-templates'] ?? []).filter((candidate) => {
     const definition = candidate.objectDefinition
@@ -150,7 +198,6 @@ export function normalizePolicyTemplateDependencies(
 
   if (matchingTemplates.length !== 1) return undefined
 
-  const references = new Map<string, NormalizedDependencyReference>()
   const declarations: Array<{ dependency: PolicyDependency; source: DependencySource }> = [
     ...(policy.spec.dependencies ?? []).map((dependency) => ({ dependency, source: 'root' as const })),
     ...(matchingTemplates[0].extraDependencies ?? []).map((dependency) => ({
@@ -159,8 +206,9 @@ export function normalizePolicyTemplateDependencies(
     })),
   ]
 
+  const references = new Map<string, NormalizedDependencyReference>()
   for (const { dependency, source } of declarations) {
-    const reference = normalizeReference(dependency, source, sourcePolicyNamespace, location)
+    const reference = normalizeReference(dependency, source, sourcePolicyNamespace, location, isReplica)
     const existing = references.get(reference.id)
     if (existing) {
       if (!existing.sources.includes(source)) existing.sources.push(source)
@@ -168,8 +216,47 @@ export function normalizePolicyTemplateDependencies(
       references.set(reference.id, reference)
     }
   }
-
   return [...references.values()]
+}
+
+/**
+ * Returns policy-wide dependencies and template-scoped extras separately so traversal does not
+ * imply that one template's extraDependencies apply to every template in the Policy.
+ */
+export function normalizePolicyDependencyBranches(
+  policy: Policy,
+  sourcePolicyNamespace: string,
+  location: DependencyResourceLocation,
+  isReplica = false
+): PolicyDependencyBranches {
+  const policyWide = normalizeDependencyList(
+    policy.spec.dependencies ?? [],
+    'root',
+    sourcePolicyNamespace,
+    location,
+    isReplica
+  )
+  const templates = (policy.spec['policy-templates'] ?? []).flatMap((candidate, index) => {
+    const definition = candidate.objectDefinition
+    const dependencies = candidate.extraDependencies ?? []
+    if (!definition?.apiVersion || !definition.kind || !definition.metadata?.name || dependencies.length === 0)
+      return []
+
+    const template = {
+      apiVersion: definition.apiVersion,
+      kind: definition.kind,
+      name: definition.metadata.name,
+    }
+    return [
+      {
+        id: JSON.stringify([template.apiVersion, template.kind, template.name, index]),
+        template,
+        references: normalizeDependencyList(dependencies, 'template', sourcePolicyNamespace, location, isReplica),
+      },
+    ]
+  })
+
+  return { policyWide, templates }
 }
 
 export function evaluateDependency(
