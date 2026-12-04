@@ -146,7 +146,7 @@ export async function pollManagedClusterView(viewName: string, clusterName: stri
           result: response.status?.result,
         })
       } else if (message && isProcessing === 'Processing' && reason !== 'GetResourceProcessing') {
-        reject({ message: message })
+        reject({ message, reason })
       } else {
         reject({
           message:

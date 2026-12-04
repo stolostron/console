@@ -8,7 +8,7 @@ import {
   QuestionCircleIcon,
 } from '@patternfly/react-icons'
 import type { TFunction } from 'i18next'
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { generatePath, Link } from 'react-router'
 import { NavigationPath } from '~/NavigationPath'
 import type { Policy } from '~/resources/policy'
@@ -30,18 +30,29 @@ export function getDependencySummaryText(summary: DependencySummary | undefined,
   return parts.length > 0 ? parts.join(', ') : t('Dependency status unavailable')
 }
 
-export function PolicyDependenciesCell({
-  policy,
+export function DependencyHealthCell({
   summary,
+  remediation,
+  destination,
+  ariaLabel,
+  disabledTooltip,
   t,
-}: Readonly<{ policy: Policy; summary: DependencySummary | undefined; t: TFunction }>) {
+}: Readonly<{
+  summary: DependencySummary | undefined
+  remediation?: string
+  destination?: string
+  ariaLabel?: string
+  disabledTooltip?: string
+  t: TFunction
+}>) {
+  const linkRef = useRef<HTMLAnchorElement>(null)
   const text = getDependencySummaryText(summary, t)
   if (text === '-') return <span>-</span>
 
   let icon: ReactNode = <QuestionCircleIcon />
   let status: 'success' | 'warning' | 'danger' | undefined
   let iconTooltip: string | undefined
-  const enforce = policy.remediationResult?.toLowerCase().includes('enforce') ?? false
+  const enforce = remediation?.toLowerCase().includes('enforce') ?? false
   const alertStatus = enforce ? 'danger' : 'warning'
   const alertIcon = enforce ? <ExclamationCircleIcon /> : <ExclamationTriangleIcon />
   const alertTooltip = enforce
@@ -64,24 +75,66 @@ export function PolicyDependenciesCell({
       {icon}
     </Icon>
   )
+  const iconWithTooltip = iconTooltip ? (
+    <Tooltip content={iconTooltip} trigger="mouseenter">
+      {dependencyIcon}
+    </Tooltip>
+  ) : (
+    dependencyIcon
+  )
 
-  return (
+  const content = (
     <Flex display={{ default: 'inlineFlex' }} spaceItems={{ default: 'spaceItemsSm' }}>
-      <FlexItem>{iconTooltip ? <Tooltip content={iconTooltip}>{dependencyIcon}</Tooltip> : dependencyIcon}</FlexItem>
+      <FlexItem>{iconWithTooltip}</FlexItem>
       <FlexItem>
-        <Link
-          to={generatePath(NavigationPath.policyDetailsResults, {
-            namespace: policy.metadata.namespace!,
-            name: policy.metadata.name!,
-          })}
-          aria-label={t('View dependency results for {{policy}}: {{summary}}', {
-            policy: policy.metadata.name,
-            summary: text,
-          })}
-        >
-          {text}
-        </Link>
+        {destination ? (
+          <Link ref={linkRef} to={destination} aria-label={ariaLabel}>
+            {text}
+          </Link>
+        ) : (
+          text
+        )}
       </FlexItem>
     </Flex>
+  )
+
+  if (!destination) {
+    return disabledTooltip ? (
+      <Tooltip content={disabledTooltip}>
+        <span className="link-disabled">{content}</span>
+      </Tooltip>
+    ) : (
+      <span>{content}</span>
+    )
+  }
+
+  return (
+    <>
+      {content}
+      {iconTooltip && <Tooltip content={iconTooltip} trigger="focus" triggerRef={linkRef} />}
+    </>
+  )
+}
+
+export function PolicyDependenciesCell({
+  policy,
+  summary,
+  t,
+}: Readonly<{ policy: Policy; summary: DependencySummary | undefined; t: TFunction }>) {
+  const summaryText = getDependencySummaryText(summary, t)
+  return (
+    <DependencyHealthCell
+      summary={summary}
+      remediation={policy.remediationResult}
+      destination={generatePath(NavigationPath.policyDetailsResults, {
+        namespace: policy.metadata.namespace!,
+        name: policy.metadata.name!,
+      })}
+      ariaLabel={t('View dependency results for {{policy}}: {{summary}}', {
+        policy: policy.metadata.name,
+        summary: summaryText,
+      })}
+      t={t}
+    />
   )
 }

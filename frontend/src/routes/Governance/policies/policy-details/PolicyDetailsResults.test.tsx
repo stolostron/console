@@ -2,8 +2,9 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
-import { managedClustersState, policiesState } from '../../../../atoms'
+import { managedClustersState, namespacesState, policiesState } from '../../../../atoms'
 import { nockIgnoreApiPaths, nockIgnoreRBAC } from '../../../../lib/nock-util'
+import * as rbacUtil from '../../../../lib/rbac-util'
 import {
   waitForText,
   waitForNotText,
@@ -12,8 +13,8 @@ import {
   getCSVExportSpies,
   getCSVDownloadLink,
 } from '../../../../lib/test-util'
-import PolicyDetailsResults from './PolicyDetailsResults'
-import { mockPolicy, mockPendingPolicy, mockPolicyBinding } from '../../governance.sharedMocks'
+import PolicyDetailsResults, { preserveLegacyPolicyResultsSort } from './PolicyDetailsResults'
+import { mockNamespaces, mockPolicy, mockPendingPolicy, mockPolicyBinding } from '../../governance.sharedMocks'
 import { ManagedCluster, ManagedClusterApiVersion, ManagedClusterKind, Policy } from '../../../../resources'
 import { PolicyDetailsContext } from './PolicyDetailsPage'
 
@@ -31,11 +32,29 @@ const mockManagedCluster: ManagedCluster = {
   },
 }
 
+test.each([
+  [
+    { index: 2, direction: 'asc' as const },
+    { index: 2, direction: 'asc' as const },
+  ],
+  [
+    { index: 3, direction: 'desc' as const },
+    { index: 4, direction: 'desc' as const },
+  ],
+  [
+    { index: 6, direction: 'asc' as const },
+    { index: 7, direction: 'asc' as const },
+  ],
+])('preserves the meaning of legacy Policy Results sort indices', (sort, expected) => {
+  expect(preserveLegacyPolicyResultsSort(sort)).toEqual(expected)
+})
+
 describe('Policy Details Results', () => {
   beforeEach(async () => {
     nockIgnoreRBAC()
     nockIgnoreApiPaths()
   })
+  afterEach(() => jest.restoreAllMocks())
   test('Should render Policy Details Results Page content correctly', async () => {
     const context: PolicyDetailsContext = { policy: mockPolicy[0] }
     render(
@@ -71,6 +90,158 @@ describe('Policy Details Results', () => {
     await waitForText('Remediation')
     await waitForText('inform')
   })
+
+  test('shows each template dependency summary and links it to that template details page', async () => {
+    const dependency = {
+      apiVersion: 'policy.open-cluster-management.io/v1',
+      kind: 'Policy',
+      name: 'prerequisite',
+      compliance: 'Compliant' as const,
+    }
+    const templateA = {
+      objectDefinition: {
+        apiVersion: 'policy.open-cluster-management.io/v1',
+        kind: 'ConfigurationPolicy',
+        metadata: { name: 'dependent-template-a' },
+        spec: { remediationAction: 'inform', severity: 'low' },
+      },
+      extraDependencies: [{ ...dependency, name: 'only-a' }],
+    }
+    const templateB = {
+      objectDefinition: {
+        apiVersion: 'policy.open-cluster-management.io/v1',
+        kind: 'ConfigurationPolicy',
+        metadata: { name: 'dependent-template-b' },
+        spec: { remediationAction: 'inform', severity: 'low' },
+      },
+      extraDependencies: [{ ...dependency, name: 'only-b' }],
+    }
+    const sourcePolicy: Policy = {
+      apiVersion: 'policy.open-cluster-management.io/v1',
+      kind: 'Policy',
+      metadata: { name: 'dependent', namespace: 'default' },
+      spec: {
+        disabled: false,
+        remediationAction: 'inform',
+        dependencies: [dependency],
+        'policy-templates': [templateA, templateB],
+      },
+      status: {
+        compliant: 'Compliant',
+        status: [{ clustername: 'local-cluster', clusternamespace: 'local-cluster', compliant: 'Compliant' }],
+      },
+    }
+    const propagatedPolicy: Policy = {
+      ...sourcePolicy,
+      metadata: {
+        name: 'default.dependent',
+        namespace: 'local-cluster',
+        labels: { 'policy.open-cluster-management.io/cluster-name': 'local-cluster' },
+      },
+      spec: {
+        ...sourcePolicy.spec,
+        dependencies: [{ ...dependency, name: 'default.prerequisite' }],
+        'policy-templates': [
+          { ...templateA, extraDependencies: [{ ...dependency, name: 'default.only-a' }] },
+          { ...templateB, extraDependencies: [{ ...dependency, name: 'default.only-b' }] },
+        ],
+      },
+      status: {
+        compliant: 'Compliant',
+        details: [
+          {
+            compliant: 'Pending',
+            history: [
+              {
+                eventName: 'dependent-template-a-evaluation',
+                lastTimestamp: '2026-12-03T12:00:00Z',
+                message: 'Pending; Dependencies were not satisfied: 1 are still pending (Policy default.only-a)',
+              },
+            ],
+            templateMeta: { creationTimestamp: null, name: 'dependent-template-a' },
+          },
+          {
+            compliant: 'Compliant',
+            history: [
+              {
+                eventName: 'dependent-template-b-evaluation',
+                lastTimestamp: '2026-12-03T12:00:00Z',
+                message: 'Compliant; dependency test passed',
+              },
+            ],
+            templateMeta: { creationTimestamp: null, name: 'dependent-template-b' },
+          },
+        ],
+      },
+    }
+    const prerequisitePolicy: Policy = {
+      apiVersion: 'policy.open-cluster-management.io/v1',
+      kind: 'Policy',
+      metadata: {
+        name: 'default.prerequisite',
+        namespace: 'local-cluster',
+        labels: { 'policy.open-cluster-management.io/cluster-name': 'local-cluster' },
+      },
+      spec: { disabled: false, remediationAction: 'inform', 'policy-templates': [] },
+      status: { compliant: 'Compliant' },
+    }
+    const onlyAPolicy: Policy = {
+      ...prerequisitePolicy,
+      metadata: { ...prerequisitePolicy.metadata, name: 'default.only-a' },
+      status: { compliant: 'NonCompliant' },
+    }
+    const onlyBPolicy: Policy = {
+      ...prerequisitePolicy,
+      metadata: { ...prerequisitePolicy.metadata, name: 'default.only-b' },
+      status: { compliant: 'Compliant' },
+    }
+    const availableCluster: ManagedCluster = {
+      ...mockManagedCluster,
+      status: {
+        ...mockManagedCluster.status!,
+        conditions: [{ type: 'ManagedClusterConditionAvailable', status: 'True' }],
+      },
+    }
+    const context: PolicyDetailsContext = { policy: sourcePolicy }
+    jest.spyOn(rbacUtil, 'useIsAnyNamespaceAuthorized').mockReturnValue(true)
+
+    render(
+      <StateProvider
+        initializeStore={(store) => {
+          store.set(policiesState, [sourcePolicy, propagatedPolicy, prerequisitePolicy, onlyAPolicy, onlyBPolicy])
+          store.set(managedClustersState, [availableCluster])
+          store.set(namespacesState, mockNamespaces)
+        }}
+      >
+        <MemoryRouter>
+          <Routes>
+            <Route element={<Outlet context={context} />}>
+              <Route path="*" element={<PolicyDetailsResults />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </StateProvider>
+    )
+
+    expect(await screen.findByRole('columnheader', { name: 'Dependencies' })).toBeInTheDocument()
+    const templateALink = await screen.findByRole('link', {
+      name: 'View dependencies for dependent on local-cluster: 1 not met, 1 met',
+    })
+    const templateANameLink = screen.getByRole('link', { name: 'dependent-template-a' })
+    expect(templateALink).toHaveAttribute(
+      'href',
+      '/multicloud/governance/policies/details/default/dependent/template/local-cluster/policy.open-cluster-management.io/v1/ConfigurationPolicy/dependent-template-a'
+    )
+    expect(templateANameLink).toHaveAttribute('href', templateALink.getAttribute('href'))
+    const templateBLink = screen.getByRole('link', {
+      name: 'View dependencies for dependent on local-cluster: 2 met',
+    })
+    expect(templateBLink).toHaveAttribute(
+      'href',
+      '/multicloud/governance/policies/details/default/dependent/template/local-cluster/policy.open-cluster-management.io/v1/ConfigurationPolicy/dependent-template-b'
+    )
+  })
+
   test('Should render Policy Details Results Page with Remediation enforce', async () => {
     const context: PolicyDetailsContext = { policy: mockPolicyBinding[0] }
     render(
@@ -384,8 +555,8 @@ describe('Export from policy details results table', () => {
 
     expect(blobConstructorSpy).toHaveBeenCalledWith(
       [
-        'Cluster,Violations,Template,Message,Remediation,Last report\n' +
-          '"local-cluster","No violations","policy-set-with-1-placement-policy-1","notification - namespaces [test] found as specified, therefore this Object template is compliant","inform","2022-02-16T19:07:46.000Z"',
+        'Cluster,Violations,Template,Dependencies,Message,Remediation,Last report\n' +
+          '"local-cluster","No violations","policy-set-with-1-placement-policy-1","-","notification - namespaces [test] found as specified, therefore this Object template is compliant","inform","2022-02-16T19:07:46.000Z"',
       ],
       { type: 'text/csv' }
     )

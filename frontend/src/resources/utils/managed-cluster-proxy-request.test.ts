@@ -3,6 +3,7 @@
 import * as resourceModule from '../resource'
 import { managedClusterProxyRequest } from './managed-cluster-proxy-request'
 import * as resourceRequestModule from './resource-request'
+import { ResourceErrorCode } from './resource-request'
 import { getBackendUrl } from './resource-request'
 
 // Mock the dependencies
@@ -52,6 +53,19 @@ describe('managedClusterProxyRequest', () => {
       metadata: { namespace: mockResource.namespace, name: mockResource.name },
     })
     expect(mockedFetchRetry).toHaveBeenCalled()
+  })
+
+  it.each([
+    [ResourceErrorCode.NotFound, 'not-found'],
+    [ResourceErrorCode.Forbidden, 'forbidden'],
+  ] as const)('should retain the safe error kind for HTTP %s', async (code, errorKind) => {
+    const error = new Error(ResourceErrorCode[code]) as Error & { code: number }
+    error.code = code
+    mockedFetchRetry.mockRejectedValue(error)
+
+    const result = await managedClusterProxyRequest('GET', mockCluster, mockResource)
+
+    expect(result).toEqual({ errorMessage: ResourceErrorCode[code], errorKind })
   })
 
   it('should return resource data on successful request', async () => {

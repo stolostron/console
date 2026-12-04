@@ -4032,6 +4032,7 @@
   "View clusters": "View clusters",
   "View clusters with search add-on disabled.": "View clusters with search add-on disabled.",
   "View console plugins": "View console plugins",
+  "View dependencies for {{policy}} on {{cluster}}: {{summary}}": "View dependencies for {{policy}} on {{cluster}}: {{summary}}",
   "View dependency results for {{policy}}: {{summary}}": "View dependency results for {{policy}}: {{summary}}",
   "View details": "View details",
   "View diff": "View diff",
