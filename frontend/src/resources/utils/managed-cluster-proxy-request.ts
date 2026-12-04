@@ -1,14 +1,24 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import { getResourceNameApiPath, IResource } from '../resource'
-import { fetchRetry, getBackendUrl } from './resource-request'
+import { ResourceErrorCode, fetchRetry, getBackendUrl } from './resource-request'
+
+export type ManagedClusterProxyErrorKind = 'not-found' | 'forbidden'
+
+function getErrorKind(error: unknown): ManagedClusterProxyErrorKind | undefined {
+  if (!error || typeof error !== 'object' || !('code' in error)) return undefined
+  const code = (error as { code?: unknown }).code
+  if (code === ResourceErrorCode.NotFound) return 'not-found'
+  if (code === ResourceErrorCode.Forbidden) return 'forbidden'
+  return undefined
+}
 
 export async function managedClusterProxyRequest(
   method: 'PUT' | 'GET' | 'POST' | 'PATCH' | 'DELETE',
   cluster: string,
   resource: { apiVersion: string; kind: string; namespace?: string; name: string },
   data?: any
-): Promise<IResource | { errorMessage: string }> {
+): Promise<IResource | { errorMessage: string; errorKind?: ManagedClusterProxyErrorKind }> {
   const { apiVersion, kind, namespace, name } = resource
 
   if (!cluster || !apiVersion || !kind || !name) {
@@ -34,7 +44,11 @@ export async function managedClusterProxyRequest(
   })
     .then((res) => res.data as IResource)
     .catch((error) => {
-      return { errorMessage: error?.message ?? 'Unknown error occurred' }
+      const errorKind = getErrorKind(error)
+      return {
+        errorMessage: error?.message ?? 'Unknown error occurred',
+        ...(errorKind ? { errorKind } : {}),
+      }
     })
 
   return response
