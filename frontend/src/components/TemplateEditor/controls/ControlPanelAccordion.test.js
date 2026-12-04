@@ -63,6 +63,23 @@ describe('ControlPanelAccordion', () => {
     expect(header).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('toggles via keyboard when the toggle button itself is focused', async () => {
+    const user = userEvent.setup()
+    render(
+      <ControlPanelAccordion controlId="masterPool" control={{ ...collapsableControl }} controlData={[]} i18n={i18n} />
+    )
+    const [, toggleButton] = screen.getAllByRole('button', { name: /control plane pool/i })
+    toggleButton.focus()
+
+    // the header keydown handler must not preventDefault() these, so the button's
+    // native Enter/Space activation still fires the toggle
+    await user.keyboard('{Enter}')
+    expect(toggleButton).toHaveAttribute('aria-expanded', 'true')
+
+    await user.keyboard(' ')
+    expect(toggleButton).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('does not make non-collapsable titles interactive', () => {
     render(
       <ControlPanelAccordion

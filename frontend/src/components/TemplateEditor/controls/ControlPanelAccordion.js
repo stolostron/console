@@ -84,6 +84,10 @@ class ControlPanelAccordion extends React.Component {
 
   handleTitleKeyDown = (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
+      // let nested controls (e.g. the toggle button) keep their native activation
+      if (event.target.closest('button')) {
+        return
+      }
       event.preventDefault()
       this.handleTitleClick(event)
     }
