@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import type { Policy } from '~/resources/policy'
 import type { DependencySummary } from './policyDependencySummary'
-import { getDependencySummaryText, PolicyDependenciesCell } from './PolicyDependenciesCell'
+import { DependencyHealthCell, getDependencySummaryText, PolicyDependenciesCell } from './PolicyDependenciesCell'
 
 const t = ((key: string, options?: { count?: number }) =>
   key.replace('{{count}}', String(options?.count ?? ''))) as TFunction
@@ -30,6 +30,58 @@ test('formats observed, unknown, invalid, and not-evaluated counts', () => {
   expect(getDependencySummaryText({ ...empty, total: 2, invalid: 2 }, t)).toBe('2 invalid')
   expect(getDependencySummaryText({ ...empty, total: 2, met: 1 }, t)).toBe('Dependency status unavailable')
   expect(getDependencySummaryText({ ...empty, unavailable: true }, t)).toBe('Dependency status unavailable')
+})
+
+test('renders a per-cluster dependency summary as a template link when available', () => {
+  const summary: DependencySummary = { ...empty, total: 2, met: 1, notMet: 1 }
+  render(
+    <MemoryRouter>
+      <DependencyHealthCell
+        summary={summary}
+        destination="/template-details"
+        ariaLabel="View dependencies for dependent on east: 1 not met, 1 met"
+        t={t}
+      />
+    </MemoryRouter>
+  )
+
+  const link = screen.getByRole('link', { name: 'View dependencies for dependent on east: 1 not met, 1 met' })
+  expect(link).toHaveAttribute('href', '/template-details')
+  expect(link).toHaveTextContent('1 not met, 1 met')
+})
+
+test('keeps pointer hover on the icon and shows its explanation when the link receives focus', async () => {
+  const user = userEvent.setup()
+  const summary: DependencySummary = { ...empty, total: 1, notMet: 1 }
+  render(
+    <MemoryRouter>
+      <DependencyHealthCell summary={summary} destination="/template-details" ariaLabel="View dependencies" t={t} />
+    </MemoryRouter>
+  )
+
+  const link = screen.getByRole('link', { name: 'View dependencies' })
+  await user.hover(link)
+  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+  await user.unhover(link)
+  await user.tab()
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Inform policy — waiting on dependencies.')
+})
+
+test('renders the summary as disabled text with an authorization tooltip when no destination is available', async () => {
+  const user = userEvent.setup()
+  const summary: DependencySummary = { ...empty, total: 1, met: 1 }
+  render(
+    <MemoryRouter>
+      <DependencyHealthCell summary={summary} disabledTooltip="rbac.unauthorized" t={t} />
+    </MemoryRouter>
+  )
+
+  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  const disabledSummary = screen.getByText('1 met').closest('.link-disabled') as HTMLElement
+  expect(disabledSummary).toBeInTheDocument()
+  await user.hover(disabledSummary)
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('rbac.unauthorized')
 })
 
 test.each([

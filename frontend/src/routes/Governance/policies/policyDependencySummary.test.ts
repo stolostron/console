@@ -1,7 +1,14 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import type { Policy, PolicyDependency, PolicySet } from '~/resources'
-import { buildDependencySummaryPlan, policyKey, summarizeDependencyPlan } from './policyDependencySummary'
+import {
+  batchSearchQueries,
+  buildDependencySummaryPlan,
+  policyKey,
+  policyTemplateScopeKey,
+  summarizeDependencyPlan,
+  summarizeDependencyPlanByClusterAndTemplate,
+} from './policyDependencySummary'
 
 const policyVersion = 'policy.open-cluster-management.io/v1'
 
@@ -28,6 +35,8 @@ function root(dependencies: PolicyDependency[], clusters = ['east']): Policy {
 }
 
 function replica(source: Policy, cluster: string): Policy {
+  const qualifyPolicyReference = (dep: PolicyDependency) =>
+    dep.kind === 'Policy' ? { ...dep, name: `policies.${dep.name}` } : dep
   return {
     ...source,
     metadata: {
@@ -38,9 +47,11 @@ function replica(source: Policy, cluster: string): Policy {
     },
     spec: {
       ...source.spec,
-      dependencies: source.spec.dependencies?.map((dep) =>
-        dep.kind === 'Policy' ? { ...dep, name: `policies.${dep.name}` } : dep
-      ),
+      dependencies: source.spec.dependencies?.map(qualifyPolicyReference),
+      'policy-templates': source.spec['policy-templates']?.map((template) => ({
+        ...template,
+        extraDependencies: template.extraDependencies?.map(qualifyPolicyReference),
+      })),
     },
     status: { compliant: 'Pending' },
   }
@@ -60,6 +71,44 @@ function policyReference(name: string, cluster: string, compliant: 'Compliant' |
 
 const noHosted = new Map<string, { cluster: string; namespace: string }>()
 
+test('Search planning evaluates query groups beyond the per-request cap', () => {
+  const clusters = Array.from({ length: 51 }, (_, index) => `cluster-${index}`)
+  const source = root([dependency('ConfigurationPolicy', 'config-a', 'Compliant')], clusters)
+  const plan = buildDependencySummaryPlan(
+    [source],
+    [source, ...clusters.map((cluster) => replica(source, cluster))],
+    [],
+    noHosted
+  )
+  const batches = batchSearchQueries(plan.searchQueries)
+  const observations = plan.searchQueries.map((query) => {
+    const value = (property: string) =>
+      query.filters?.find((filter) => filter?.property === property)?.values?.[0] ?? ''
+    return [
+      {
+        apigroup: value('apigroup'),
+        apiversion: value('apiversion'),
+        kind: value('kind'),
+        cluster: value('cluster'),
+        namespace: value('namespace'),
+        name: value('name'),
+        compliant: 'Compliant',
+      },
+    ]
+  })
+  const lastCluster = clusters.at(-1)!
+  const template = policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'template')!
+  const summaries = summarizeDependencyPlanByClusterAndTemplate(plan, observations, new Set(clusters))
+
+  expect(plan.searchQueries).toHaveLength(51)
+  expect(batches.map((batch) => batch.length)).toEqual([50, 1])
+  expect(summaries.get(policyKey(source))?.get(lastCluster)?.get(template)).toMatchObject({
+    total: 1,
+    met: 1,
+    unknown: 0,
+  })
+})
+
 test('counts required NonCompliant and Pending states against observed Policy copies', () => {
   const source = root([dependency('Policy', 'a', 'NonCompliant'), dependency('Policy', 'b', 'Pending')])
   const plan = buildDependencySummaryPlan(
@@ -75,6 +124,54 @@ test('counts required NonCompliant and Pending states against observed Policy co
   )
   expect(summarizeDependencyPlan(plan).get(policyKey(source))).toMatchObject({ total: 2, met: 2, notMet: 0 })
   expect(plan.searchQueries).toHaveLength(0)
+})
+
+test('summarizes root and template dependencies separately for each template and cluster', () => {
+  const source = root([dependency('Policy', 'prerequisite', 'Compliant')], ['east', 'west'])
+  source.spec['policy-templates'] = [
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: 'template-a' },
+      },
+      extraDependencies: [dependency('Policy', 'only-a', 'Compliant')],
+    },
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: 'template-b' },
+      },
+      extraDependencies: [dependency('Policy', 'only-b', 'Compliant')],
+    },
+  ]
+  const plan = buildDependencySummaryPlan(
+    [source],
+    [
+      source,
+      replica(source, 'east'),
+      replica(source, 'west'),
+      policyReference('prerequisite', 'east', 'Compliant'),
+      policyReference('prerequisite', 'west', 'NonCompliant'),
+      policyReference('only-a', 'east', 'NonCompliant'),
+      policyReference('only-a', 'west', 'NonCompliant'),
+      policyReference('only-b', 'east', 'Compliant'),
+      policyReference('only-b', 'west', 'Compliant'),
+    ],
+    [],
+    noHosted
+  )
+
+  const summaries = summarizeDependencyPlanByClusterAndTemplate(plan, undefined, new Set(['east', 'west']))
+  const clusterSummaries = summaries.get(policyKey(source))
+  const templateA = policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'template-a')
+  const templateB = policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'template-b')
+
+  expect(clusterSummaries?.get('east')?.get(templateA!)).toMatchObject({ total: 2, met: 1, notMet: 1, unknown: 0 })
+  expect(clusterSummaries?.get('east')?.get(templateB!)).toMatchObject({ total: 2, met: 2, notMet: 0, unknown: 0 })
+  expect(clusterSummaries?.get('west')?.get(templateA!)).toMatchObject({ total: 2, met: 0, notMet: 2, unknown: 0 })
+  expect(clusterSummaries?.get('west')?.get(templateB!)).toMatchObject({ total: 2, met: 1, notMet: 1, unknown: 0 })
 })
 
 test('cached Policy observations are unknown when the cluster is unavailable', () => {
@@ -140,6 +237,13 @@ test('Search observations are matched by full identity and absence is unknown', 
   })
   expect(summarizeDependencyPlan(plan, [[{ ...good, compliant: 'Pending' }]]).get(policyKey(source))).toMatchObject({
     notMet: 1,
+  })
+  expect(
+    summarizeDependencyPlan(plan, [[{ ...good, compliant: 'UnknownCompliancy' }]]).get(policyKey(source))
+  ).toMatchObject({
+    met: 0,
+    notMet: 0,
+    unknown: 1,
   })
 })
 
@@ -239,13 +343,42 @@ test('disabled and unplaced policies are not evaluated', () => {
   })
 })
 
-test('hosted mapping redirects template lookup to the hosting cluster', () => {
-  const source = root([dependency('OperatorPolicy', 'operator-a', 'Compliant')])
+test('hosted mapping redirects lookup and requires both clusters to be available', () => {
+  const source = root([
+    {
+      ...dependency('OperatorPolicy', 'operator-a', 'Compliant'),
+      apiVersion: 'policy.open-cluster-management.io/v1beta1',
+    },
+  ])
   const hosted = new Map([['east', { cluster: 'host', namespace: 'east-hosted' }]])
   const plan = buildDependencySummaryPlan([source], [source, replica(source, 'east')], [], hosted)
   const filters = plan.searchQueries[0].filters ?? []
   expect(filters).toContainEqual({ property: 'cluster', values: ['host'] })
   expect(filters).toContainEqual({ property: 'namespace', values: ['east-hosted'] })
+
+  const hostedObservation = {
+    apigroup: 'policy.open-cluster-management.io',
+    apiversion: 'v1beta1',
+    kind: 'OperatorPolicy',
+    cluster: 'host',
+    namespace: 'east-hosted',
+    name: 'operator-a',
+    compliant: 'Compliant',
+  }
+  expect(summarizeDependencyPlan(plan, [[hostedObservation]], new Set(['east'])).get(policyKey(source))).toMatchObject({
+    met: 0,
+    unknown: 1,
+  })
+  expect(summarizeDependencyPlan(plan, [[hostedObservation]], new Set(['host'])).get(policyKey(source))).toMatchObject({
+    met: 0,
+    unknown: 1,
+  })
+  expect(
+    summarizeDependencyPlan(plan, [[hostedObservation]], new Set(['east', 'host'])).get(policyKey(source))
+  ).toMatchObject({
+    met: 1,
+    unknown: 0,
+  })
 })
 
 test('a stale propagated declaration does not make a newly authored prerequisite look met', () => {

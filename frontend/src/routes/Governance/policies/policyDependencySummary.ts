@@ -7,7 +7,8 @@ const policyGroup = 'policy.open-cluster-management.io'
 const policyVersion = 'v1'
 const policySetVersion = 'v1beta1'
 const searchableKinds = new Set(['ConfigurationPolicy', 'CertificatePolicy', 'OperatorPolicy'])
-const maxSearchQueries = 50
+const knownComplianceValues = new Set(['Compliant', 'NonCompliant', 'Pending'])
+export const maxSearchQueriesPerRequest = 50
 const maxNamesPerQuery = 100
 
 export interface DependencySummary {
@@ -38,6 +39,7 @@ interface Observation {
   type: 'policy' | 'search' | 'unknown'
   key?: string
   cluster?: string
+  resourceCluster?: string
   required: PolicyDependency['compliance']
 }
 
@@ -48,6 +50,9 @@ interface Condition {
 
 interface PolicyPlan {
   conditions: Map<string, Condition>
+  templateConditions: Map<string, Map<string, Condition>>
+  unavailableTemplates: Set<string>
+  clusters: Set<string>
   notEvaluated: boolean
   unavailable: boolean
 }
@@ -66,6 +71,14 @@ export interface SearchObservation {
   namespace?: string
   name?: string
   compliant?: string
+}
+
+export function batchSearchQueries(searchQueries: readonly SearchInput[]): SearchInput[][] {
+  const batches: SearchInput[][] = []
+  for (let start = 0; start < searchQueries.length; start += maxSearchQueriesPerRequest) {
+    batches.push(searchQueries.slice(start, start + maxSearchQueriesPerRequest))
+  }
+  return batches
 }
 
 type PolicyTemplate = NonNullable<Policy['spec']['policy-templates']>[number]
@@ -114,6 +127,23 @@ interface SearchObservationIndex {
   incompleteQueryIndexes: Set<number>
 }
 
+interface DependencyEvaluationContext {
+  plan: DependencySummaryPlan
+  searchIndex: SearchObservationIndex
+  availableClusters?: ReadonlySet<string>
+}
+
+interface TemplateEvaluationContext extends DependencyEvaluationContext {
+  requestedClusters: readonly string[]
+}
+
+interface SummarizePolicyOptions extends DependencyEvaluationContext {
+  cluster?: string
+  conditions?: Map<string, Condition>
+  unavailable?: boolean
+  observationsByCluster?: ReadonlyMap<Condition, ReadonlyMap<string, readonly Observation[]>>
+}
+
 type DependencyOutcome = 'met' | 'notMet' | 'unknown' | 'invalid'
 
 export function policyKey(policy: Policy): string {
@@ -127,13 +157,17 @@ function groupVersion(apiVersion: string): { group: string; version: string } {
     : { group: apiVersion.slice(0, slash), version: apiVersion.slice(slash + 1) }
 }
 
+export function policyTemplateScopeKey(apiVersion?: string, kind?: string, name?: string): string | undefined {
+  return apiVersion && kind && name ? JSON.stringify([apiVersion, kind, name]) : undefined
+}
+
 function getTemplateScope(template: PolicyTemplate, index: number): { scopeKey: string; valid: boolean } {
-  const apiVersion = template.objectDefinition?.apiVersion
-  const kind = template.objectDefinition?.kind
-  const name = template.objectDefinition?.metadata?.name
+  const { apiVersion, kind, metadata } = template.objectDefinition ?? {}
+  const name = metadata?.name
+  const scopeKey = policyTemplateScopeKey(apiVersion, kind, name)
   const valid = Boolean(apiVersion && kind && name)
   return {
-    scopeKey: valid ? JSON.stringify([apiVersion, kind, name]) : JSON.stringify(['invalid-template', index]),
+    scopeKey: scopeKey ?? JSON.stringify(['invalid-template', index]),
     valid,
   }
 }
@@ -322,33 +356,32 @@ function isSearchableRequirement(requirement: Requirement): boolean {
   return requirement.group === policyGroup && searchableKinds.has(requirement.kind)
 }
 
-function getOrCreateCondition(plan: PolicyPlan, requirement: Requirement): Condition {
-  let condition = plan.conditions.get(requirement.key)
+function getOrCreateCondition(conditions: Map<string, Condition>, requirement: Requirement): Condition {
+  let condition = conditions.get(requirement.key)
   if (!condition) {
     condition = { invalid: requirement.invalid, observations: [] }
-    plan.conditions.set(requirement.key, condition)
+    conditions.set(requirement.key, condition)
   }
   condition.invalid ||= requirement.invalid
   return condition
 }
 
-function appendUnknownObservation(condition: Condition, cluster: string, required: Requirement['required']): void {
-  condition.observations.push({ type: 'unknown', cluster, required })
+function createUnknownObservation(cluster: string, required: Requirement['required']): Observation {
+  return { type: 'unknown', cluster, required }
 }
 
 function appendPolicyObservation(
-  condition: Condition,
   requirement: Requirement,
   cluster: string,
   replicas: Map<string, Policy>
-): void {
+): Observation {
   const observed = replicas.get(`${cluster}/${requirement.name}`)
-  condition.observations.push({
+  return {
     type: observed ? 'policy' : 'unknown',
     key: observed?.status?.compliant,
     cluster,
     required: requirement.required,
-  })
+  }
 }
 
 function getSearchQueryGroupKey(requirement: Requirement, location: { cluster: string; namespace: string }): string {
@@ -383,12 +416,11 @@ function getOrCreateSearchQueryGroup(
 }
 
 function appendSearchObservation(
-  condition: Condition,
   requirement: Requirement,
   cluster: string,
   hostedClusters: Map<string, { cluster: string; namespace: string }>,
   groups: Map<string, SearchQueryGroup>
-): void {
+): Observation {
   const location = hostedClusters.get(cluster) ?? { cluster, namespace: cluster }
   const target = searchKey(
     requirement.group,
@@ -398,31 +430,34 @@ function appendSearchObservation(
     location.namespace,
     requirement.name
   )
-  condition.observations.push({ type: 'search', key: target, cluster, required: requirement.required })
+  const observation: Observation = {
+    type: 'search',
+    key: target,
+    cluster,
+    resourceCluster: location.cluster,
+    required: requirement.required,
+  }
   getOrCreateSearchQueryGroup(requirement, location, groups).names.add(requirement.name)
+  return observation
 }
 
-function appendRequirementObservation(
-  condition: Condition,
+function createRequirementObservation(
   requirement: Requirement,
   cluster: string,
   replicaCurrent: boolean,
   context: DependencyPlanContext
-): void {
+): Observation {
   if (!cluster || !replicaCurrent || requirement.unresolved || requirement.invalid) {
-    appendUnknownObservation(condition, cluster, requirement.required)
-    return
+    return createUnknownObservation(cluster, requirement.required)
   }
 
   if (isPolicyRequirement(requirement)) {
-    appendPolicyObservation(condition, requirement, cluster, context.replicas)
-    return
+    return appendPolicyObservation(requirement, cluster, context.replicas)
   }
   if (!isSearchableRequirement(requirement)) {
-    appendUnknownObservation(condition, cluster, requirement.required)
-    return
+    return createUnknownObservation(cluster, requirement.required)
   }
-  appendSearchObservation(condition, requirement, cluster, context.hostedClusters, context.searchGroups)
+  return appendSearchObservation(requirement, cluster, context.hostedClusters, context.searchGroups)
 }
 
 function appendClusterRequirements(
@@ -433,10 +468,17 @@ function appendClusterRequirements(
   replicaCurrent: boolean,
   context: DependencyPlanContext
 ): void {
+  if (cluster) plan.clusters.add(cluster)
   for (const requirement of requirements) {
-    const condition = getOrCreateCondition(plan, requirement)
+    const condition = getOrCreateCondition(plan.conditions, requirement)
+    const templateConditions = plan.templateConditions.get(requirement.scopeKey)
+    if (!templateConditions) continue
+    const templateCondition = getOrCreateCondition(templateConditions, requirement)
+    if (requirement.unresolved) plan.unavailableTemplates.add(requirement.scopeKey)
     if (noEvaluation) continue
-    appendRequirementObservation(condition, requirement, cluster, replicaCurrent, context)
+    const observation = createRequirementObservation(requirement, cluster, replicaCurrent, context)
+    condition.observations.push(observation)
+    templateCondition.observations.push(observation)
   }
 }
 
@@ -468,12 +510,19 @@ function getPolicyEvaluationState(policy: Policy): { noEvaluation: boolean; clus
 }
 
 function buildPolicyPlan(policy: Policy, context: DependencyPlanContext): PolicyPlan {
-  const plan: PolicyPlan = { conditions: new Map(), notEvaluated: false, unavailable: false }
+  const authored = normalizedRequirements(policy, context.policySets)
+  const plan: PolicyPlan = {
+    conditions: new Map(),
+    templateConditions: new Map(authored.templateScopes.map((scopeKey) => [scopeKey, new Map()])),
+    unavailableTemplates: new Set(),
+    clusters: new Set(),
+    notEvaluated: false,
+    unavailable: false,
+  }
   if (getPolicyDependencies(policy).length === 0) return plan
 
   const evaluation = getPolicyEvaluationState(policy)
   plan.notEvaluated = evaluation.noEvaluation
-  const authored = normalizedRequirements(policy, context.policySets)
   for (const cluster of evaluation.clusters) {
     addPolicyCluster(policy, plan, authored, cluster, evaluation.noEvaluation, context)
   }
@@ -502,7 +551,7 @@ function appendSearchQueriesForGroup(
   searchTargets: Map<string, number>
 ): void {
   const names = [...group.names].sort((left, right) => left.localeCompare(right))
-  for (let start = 0; start < names.length && queries.length < maxSearchQueries; start += maxNamesPerQuery) {
+  for (let start = 0; start < names.length; start += maxNamesPerQuery) {
     const batch = names.slice(start, start + maxNamesPerQuery)
     const queryIndex = queries.length
     queries.push(createSearchQuery(group, batch))
@@ -590,7 +639,10 @@ function getObservedCompliance(
 }
 
 function isObservationClusterUnavailable(observation: Observation, availableClusters?: ReadonlySet<string>): boolean {
-  return Boolean(observation.cluster && availableClusters && !availableClusters.has(observation.cluster))
+  if (!availableClusters) return false
+  const clusters =
+    observation.type === 'search' ? [observation.cluster, observation.resourceCluster] : [observation.cluster]
+  return clusters.some((cluster) => Boolean(cluster && !availableClusters.has(cluster)))
 }
 
 function evaluateCondition(
@@ -608,7 +660,7 @@ function evaluateCondition(
       continue
     }
     const actual = getObservedCompliance(observation, plan, searchIndex)
-    if (actual === undefined || actual === null || actual === '') unknown = true
+    if (actual === undefined || actual === null || !knownComplianceValues.has(actual)) unknown = true
     else if (actual !== observation.required) mismatch = true
   }
   if (mismatch) return 'notMet'
@@ -616,32 +668,111 @@ function evaluateCondition(
   return 'met'
 }
 
-function createSummary(policy: PolicyPlan): DependencySummary {
+function createSummary(
+  policy: PolicyPlan,
+  conditions: Map<string, Condition> = policy.conditions,
+  unavailable = policy.unavailable
+): DependencySummary {
   return {
-    total: policy.conditions.size,
+    total: conditions.size,
     met: 0,
     notMet: 0,
     unknown: 0,
     invalid: 0,
     notEvaluated: policy.notEvaluated,
-    unavailable: policy.unavailable,
+    unavailable,
   }
 }
 
-function summarizePolicy(
-  policy: PolicyPlan,
-  plan: DependencySummaryPlan,
-  searchIndex: SearchObservationIndex,
-  availableClusters?: ReadonlySet<string>
-): DependencySummary {
-  const summary = createSummary(policy)
+function summarizePolicy(policy: PolicyPlan, options: SummarizePolicyOptions): DependencySummary {
+  const {
+    plan,
+    searchIndex,
+    availableClusters,
+    cluster,
+    conditions = policy.conditions,
+    unavailable = policy.unavailable,
+    observationsByCluster,
+  } = options
+  const summary = createSummary(policy, conditions, unavailable)
   if (!summary.notEvaluated) {
-    for (const condition of policy.conditions.values()) {
-      const outcome = evaluateCondition(condition, plan, searchIndex, availableClusters)
+    for (const condition of conditions.values()) {
+      const scopedCondition = cluster
+        ? {
+            ...condition,
+            observations: [...(observationsByCluster?.get(condition)?.get(cluster) ?? [])],
+          }
+        : condition
+      const outcome = evaluateCondition(scopedCondition, plan, searchIndex, availableClusters)
       summary[outcome]++
     }
   }
   return summary
+}
+
+type ObservationsByCluster = Map<Condition, Map<string, Observation[]>>
+
+function addObservationToClusterIndex(
+  observationsByCluster: ObservationsByCluster,
+  condition: Condition,
+  observation: Observation
+): void {
+  if (!observation.cluster) return
+  const clusterObservations = observationsByCluster.get(condition) ?? new Map<string, Observation[]>()
+  const observations = clusterObservations.get(observation.cluster) ?? []
+  observations.push(observation)
+  clusterObservations.set(observation.cluster, observations)
+  observationsByCluster.set(condition, clusterObservations)
+}
+
+function indexTemplateObservationsByCluster(policy: PolicyPlan): ObservationsByCluster {
+  const observationsByCluster: ObservationsByCluster = new Map()
+  for (const conditions of policy.templateConditions.values()) {
+    for (const condition of conditions.values()) {
+      for (const observation of condition.observations) {
+        addObservationToClusterIndex(observationsByCluster, condition, observation)
+      }
+    }
+  }
+  return observationsByCluster
+}
+
+function summarizeTemplateConditionsForCluster(
+  policy: PolicyPlan,
+  context: DependencyEvaluationContext,
+  cluster: string,
+  observationsByCluster: ObservationsByCluster
+): Map<string, DependencySummary> {
+  const templateSummaries = new Map<string, DependencySummary>()
+  for (const [scopeKey, conditions] of policy.templateConditions) {
+    templateSummaries.set(
+      scopeKey,
+      summarizePolicy(policy, {
+        ...context,
+        cluster,
+        conditions,
+        unavailable: policy.unavailableTemplates.has(scopeKey),
+        observationsByCluster,
+      })
+    )
+  }
+  return templateSummaries
+}
+
+function summarizePolicyByClusterAndTemplate(
+  policy: PolicyPlan,
+  context: TemplateEvaluationContext
+): Map<string, Map<string, DependencySummary>> {
+  const observationsByCluster = indexTemplateObservationsByCluster(policy)
+  const clusterNames = new Set([...policy.clusters, ...context.requestedClusters])
+  const clusterSummaries = new Map<string, Map<string, DependencySummary>>()
+  for (const cluster of clusterNames) {
+    clusterSummaries.set(
+      cluster,
+      summarizeTemplateConditionsForCluster(policy, context, cluster, observationsByCluster)
+    )
+  }
+  return clusterSummaries
 }
 
 export function summarizeDependencyPlan(
@@ -651,8 +782,24 @@ export function summarizeDependencyPlan(
 ): Map<string, DependencySummary> {
   const searchIndex = indexSearchObservations(plan, searchResults)
   const summaries = new Map<string, DependencySummary>()
+  const context = { plan, searchIndex, availableClusters }
   for (const [key, policy] of plan.policies) {
-    summaries.set(key, summarizePolicy(policy, plan, searchIndex, availableClusters))
+    summaries.set(key, summarizePolicy(policy, context))
+  }
+  return summaries
+}
+
+export function summarizeDependencyPlanByClusterAndTemplate(
+  plan: DependencySummaryPlan,
+  searchResults?: readonly (readonly (SearchObservation | null | undefined)[] | null | undefined)[],
+  availableClusters?: ReadonlySet<string>,
+  requestedClusters: readonly string[] = []
+): Map<string, Map<string, Map<string, DependencySummary>>> {
+  const searchIndex = indexSearchObservations(plan, searchResults)
+  const summaries = new Map<string, Map<string, Map<string, DependencySummary>>>()
+  const context: TemplateEvaluationContext = { plan, searchIndex, availableClusters, requestedClusters }
+  for (const [key, policy] of plan.policies) {
+    summaries.set(key, summarizePolicyByClusterAndTemplate(policy, context))
   }
   return summaries
 }

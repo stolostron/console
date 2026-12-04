@@ -4,7 +4,25 @@ import { canUser } from '../../lib/rbac-util'
 import { ActionType, fireManagedClusterAction, ManagedClusterActionDefinition } from '../managedclusteraction'
 import { fireManagedClusterView, ManagedClusterViewDefinition } from '../managedclusterview'
 import { IResource } from '../resource'
-import { managedClusterProxyRequest } from './managed-cluster-proxy-request'
+import { managedClusterProxyRequest, type ManagedClusterProxyErrorKind } from './managed-cluster-proxy-request'
+import { ResourceErrorCode } from './resource-request'
+
+function getManagedClusterViewErrorKind(error: unknown): ManagedClusterProxyErrorKind | undefined {
+  if (!error || typeof error !== 'object') return undefined
+
+  if ('code' in error) {
+    if (error.code === ResourceErrorCode.NotFound) return 'not-found'
+    if (error.code === ResourceErrorCode.Forbidden) return 'forbidden'
+  }
+
+  return undefined
+}
+
+export interface FleetResourceRequestError {
+  errorMessage: string
+  errorKind?: ManagedClusterProxyErrorKind
+  errorReason?: string
+}
 
 function getMCAMethod(method: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE'): ActionType {
   switch (method) {
@@ -36,7 +54,7 @@ export async function fleetResourceRequest(
   cluster: string,
   resource: { apiVersion: string; kind: string; namespace?: string; name: string },
   data?: any
-): Promise<IResource | { errorMessage: string }> {
+): Promise<IResource | FleetResourceRequestError> {
   const { apiVersion, kind, namespace, name } = resource
   const isMCV = method === 'GET'
 
@@ -57,7 +75,12 @@ export async function fleetResourceRequest(
         // MCV handles GET requests
         const viewResponse = await fireManagedClusterView(cluster, kind, apiVersion, name, namespace)
         if (viewResponse.message) {
-          throw new Error(viewResponse.message)
+          const errorKind = getManagedClusterViewErrorKind(viewResponse)
+          return {
+            errorMessage: viewResponse.message,
+            ...(errorKind ? { errorKind } : {}),
+            ...(typeof viewResponse.reason === 'string' ? { errorReason: viewResponse.reason } : {}),
+          }
         } else {
           return viewResponse?.result
         }
@@ -103,12 +126,17 @@ export async function fleetResourceRequest(
         data
       )
       if ('errorMessage' in proxyResponse) {
-        throw new Error(proxyResponse.errorMessage)
+        return proxyResponse
       }
       return proxyResponse
     }
   } catch (err: any) {
     console.error(`Error performing ${method} request for ${kind} ${name}: `, err)
-    return { errorMessage: err?.message ?? 'Unknown error occurred' }
+    const errorKind = getManagedClusterViewErrorKind(err)
+    return {
+      errorMessage: err?.message ?? 'Unknown error occurred',
+      ...(errorKind ? { errorKind } : {}),
+      ...(typeof err?.reason === 'string' ? { errorReason: err.reason } : {}),
+    }
   }
 }
