@@ -33,6 +33,7 @@ import {
   addRowsForOperatorPolicy,
   addRowsForVapb,
 } from './PolicyTemplateDetailsColumns'
+import { PolicyTemplateDependencies } from './PolicyTemplateDependencies'
 import { useTemplateDetailsContext } from './PolicyTemplateDetailsPage'
 
 export function PolicyTemplateDetails() {
@@ -466,6 +467,7 @@ export function PolicyTemplateDetails() {
           xl2={4}
         />
       </PageSection>
+      <PolicyTemplateDependencies />
       <PageSection hasBodyWrapper={false}>
         <Card>
           <CardTitle>{isVAPB ? t('Parameter resources') : t('Related resources')}</CardTitle>

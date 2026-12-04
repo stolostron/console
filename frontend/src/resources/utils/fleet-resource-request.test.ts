@@ -96,6 +96,24 @@ describe('fleet-resource-request', () => {
     expect(result).toEqual(mockPodResource)
   })
 
+  it('preserves the generic ManagedClusterView failure reason without treating it as an HTTP status', async () => {
+    mockedCanUser.mockReturnValue({
+      promise: Promise.resolve(getCanUserRes(true)),
+      abort: jest.fn(),
+    })
+    mockedFireManagedClusterView.mockResolvedValue({
+      message: 'Managed resource read failed',
+      reason: 'GetResourceFailed',
+    } as never)
+
+    const result = await fleetResourceRequest('GET', mockCluster, mockResource)
+
+    expect(result).toEqual({
+      errorMessage: 'Managed resource read failed',
+      errorReason: 'GetResourceFailed',
+    })
+  })
+
   it('should use ManagedClusterAction when user is authorized to create MCA for DELETE request', async () => {
     // Mock canUser to return authorized
     mockedCanUser.mockReturnValue({
@@ -251,6 +269,21 @@ describe('fleet-resource-request', () => {
       undefined
     )
     expect(result).toEqual(mockPodResource)
+  })
+
+  it('should preserve a typed proxy not-found result for dependency evaluation', async () => {
+    mockedCanUser.mockReturnValue({
+      promise: Promise.resolve(getCanUserRes(false)),
+      abort: jest.fn(),
+    })
+    mockedManagedClusterProxyRequest.mockResolvedValue({
+      errorMessage: 'Not Found',
+      errorKind: 'not-found',
+    })
+
+    const result = await fleetResourceRequest('GET', mockCluster, mockResource)
+
+    expect(result).toEqual({ errorMessage: 'Not Found', errorKind: 'not-found' })
   })
 
   it('should catch and return error message when canUser promise rejects', async () => {
