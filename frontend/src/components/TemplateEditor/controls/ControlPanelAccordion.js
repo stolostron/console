@@ -68,6 +68,31 @@ class ControlPanelAccordion extends React.Component {
     this.syncSectionExpanded(isExpanded)
   }
 
+  // Keep the whole header row clickable (previous behavior) so clicks anywhere on the
+  // section title toggle the section. Clicks on nested buttons (the toggle itself, the
+  // help popover, header actions) are handled by those elements and must not double-toggle.
+  handleTitleClick = (event) => {
+    if (event.target.closest('button')) {
+      return
+    }
+    const { control } = this.props
+    if (!control.collapsable) {
+      return
+    }
+    this.handleToggle(!this.state.isExpanded)
+  }
+
+  handleTitleKeyDown = (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      // let nested controls (e.g. the toggle button) keep their native activation
+      if (event.target.closest('button')) {
+        return
+      }
+      event.preventDefault()
+      this.handleTitleClick(event)
+    }
+  }
+
   render() {
     const { controlId, i18n, control, controlData } = this.props
     const {
@@ -192,6 +217,12 @@ class ControlPanelAccordion extends React.Component {
               'creation-view-controls-title': true,
               collapsed: !isExpanded,
             })}
+            onClick={collapsable ? this.handleTitleClick : undefined}
+            onKeyDown={collapsable ? this.handleTitleKeyDown : undefined}
+            role={collapsable ? 'button' : undefined}
+            tabIndex={collapsable ? 0 : undefined}
+            aria-expanded={collapsable ? isExpanded : undefined}
+            aria-controls={collapsable ? contentId : undefined}
             ref={this.setControlSectionTitleRef.bind(this, control)}
           >
             {note && <div className="creation-view-controls-note">{note}</div>}
