@@ -1,6 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
+import i18n from 'i18next'
 import { MemoryRouter } from 'react-router'
 import { RosaHCPWrapper } from './RosaHCPWrapper'
 import type { Secret } from '~/resources'
@@ -21,7 +22,7 @@ jest.mock('~/lib/acm-i18next', () => ({
         return 'Siguiente'
       }
       if (!options) {
-        return key
+        return i18n.t(key)
       }
       return Object.entries(options).reduce(
         (message, [name, value]) => message.replaceAll(`{{${name}}}`, String(value)),
@@ -261,15 +262,15 @@ describe('RosaHCPWrapper', () => {
 
     expect(screen.getByText('Clusters')).toBeInTheDocument()
     expect(screen.getByText('Infrastructure')).toBeInTheDocument()
-    expect(screen.getAllByText('Control plane type - AWS')).toHaveLength(2)
-    expect(screen.getByText('ROSA HCP')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Control plane type - AWS' })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation')).getByText('Create cluster')).toHaveAttribute('aria-current', 'page')
   })
 
-  test('should render page header with title and description', () => {
+  test('should render the Create cluster page heading', () => {
     renderComponent()
 
-    expect(screen.getAllByText('Control plane type - AWS')).toHaveLength(2)
-    expect(screen.getByText('Choose a control plane type for your cluster.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Create cluster' })).toBeInTheDocument()
+    expect(screen.queryByText('Choose a control plane type for your cluster.')).not.toBeInTheDocument()
   })
 
   test('should pass transformed awsInfrastructureAccounts to the wizard', () => {

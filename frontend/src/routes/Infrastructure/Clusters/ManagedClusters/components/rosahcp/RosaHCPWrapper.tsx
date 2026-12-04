@@ -238,30 +238,23 @@ export const RosaHCPWrapper = () => {
     ]
   )
 
+  const pageTitle = t('page.header.create-cluster')
   const breadcrumbs = useMemo(() => {
     const newBreadcrumbs = [
       { text: t('Clusters'), to: NavigationPath.clusters },
       { text: t('Infrastructure'), to: NavigationPath.createCluster },
       { text: t('Control plane type - {{hcType}}', { hcType: 'AWS' }), to: NavigationPath.createAWSControlPlane },
-      { text: t('ROSA HCP') },
+      { text: pageTitle, to: NavigationPath.emptyPath },
     ]
     return newBreadcrumbs
-  }, [t])
+  }, [pageTitle, t])
 
   if (!selectedSecret) {
     return null
   }
 
   return (
-    <AcmPage
-      header={
-        <AcmPageHeader
-          title={t('Control plane type - {{hcType}}', { hcType: 'AWS' })}
-          description={t('Choose a control plane type for your cluster.')}
-          breadcrumb={breadcrumbs}
-        />
-      }
-    >
+    <AcmPage header={<AcmPageHeader title={pageTitle} breadcrumb={breadcrumbs} />}>
       <RosaHCPWizard
         wizardData={wizardData}
         resourceGenerator={resourceGenerator}
