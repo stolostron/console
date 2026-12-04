@@ -1,6 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
-import { Icon, Tooltip } from '@patternfly/react-core'
+import { Flex, FlexItem, Icon, Tooltip } from '@patternfly/react-core'
 import {
   CheckCircleIcon,
   ExclamationCircleIcon,
@@ -66,17 +66,22 @@ export function PolicyDependenciesCell({
   )
 
   return (
-    <Link
-      to={generatePath(NavigationPath.policyDetailsResults, {
-        namespace: policy.metadata.namespace!,
-        name: policy.metadata.name!,
-      })}
-      aria-label={t('View dependency results for {{policy}}: {{summary}}', {
-        policy: policy.metadata.name,
-        summary: text,
-      })}
-    >
-      {iconTooltip ? <Tooltip content={iconTooltip}>{dependencyIcon}</Tooltip> : dependencyIcon} {text}
-    </Link>
+    <Flex display={{ default: 'inlineFlex' }} spaceItems={{ default: 'spaceItemsSm' }}>
+      <FlexItem>{iconTooltip ? <Tooltip content={iconTooltip}>{dependencyIcon}</Tooltip> : dependencyIcon}</FlexItem>
+      <FlexItem>
+        <Link
+          to={generatePath(NavigationPath.policyDetailsResults, {
+            namespace: policy.metadata.namespace!,
+            name: policy.metadata.name!,
+          })}
+          aria-label={t('View dependency results for {{policy}}: {{summary}}', {
+            policy: policy.metadata.name,
+            summary: text,
+          })}
+        >
+          {text}
+        </Link>
+      </FlexItem>
+    </Flex>
   )
 }
