@@ -219,7 +219,7 @@ export default function PoliciesPage() {
         },
         id: 'dependencies',
         order: 7,
-        isDefault: true,
+        isFirstVisitChecked: true,
         exportContent: (item) => getDependencySummaryText(dependencySummaries.get(policyKey(item.policy)), t),
       },
       {
