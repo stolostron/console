@@ -4,6 +4,8 @@ package oauth
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/oauth2"
 	"k8s.io/client-go/dynamic"
@@ -25,6 +28,8 @@ import (
 const (
 	connectSIDCookie = "connect.sid"
 	oauthProxyCookie = "_oauth_proxy"
+	oauthStateCookie = "acm-oauth-state"
+	oauthStateMaxAge = 10 * 60
 )
 
 // Info is the OAuth/OIDC discovery subset used by login and token exchange.
@@ -252,16 +257,26 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	loc := h.oauth2Config(info).AuthCodeURL("", oauth2.SetAuthURLParam("state", ""))
+	state := rand.Text()
+	h.setStateCookie(w, r, state)
+	w.Header().Set("Cache-Control", "no-store")
+	loc := h.oauth2Config(info).AuthCodeURL(state)
 	http.Redirect(w, r, loc, http.StatusFound)
 }
 
-// Callback exchanges the authorization code and sets acm-access-token-cookie.
+// Callback validates login state before exchanging the code and setting the access cookie.
 func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
-	if r.URL.RawQuery == "" {
-		w.WriteHeader(http.StatusInternalServerError)
+	w.Header().Set("Cache-Control", "no-store")
+	cookie, err := r.Cookie(oauthStateCookie)
+	states := r.URL.Query()["state"]
+	matched := err == nil && len(states) == 1 && states[0] != "" &&
+		subtle.ConstantTimeCompare([]byte(states[0]), []byte(cookie.Value)) == 1
+	if !matched {
+		http.Error(w, "Invalid OAuth state", http.StatusBadRequest)
 		return
 	}
+	// One-time use. Drop this login before discovery or token exchange.
+	h.setStateCookie(w, r, "")
 	code := r.URL.Query().Get("code")
 	info, err := h.endpoints(r.Context())
 	if err != nil {
@@ -275,9 +290,28 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Set-Cookie", accessCookie(token, h.production))
+	w.Header().Add("Set-Cookie", accessCookie(token, h.production))
 	w.Header().Set("Location", h.frontendURL)
 	w.WriteHeader(http.StatusFound)
+}
+
+// setStateCookie stores a short-lived login nonce, or expires it when state is empty.
+func (h *Handler) setStateCookie(w http.ResponseWriter, r *http.Request, state string) {
+	cookie := &http.Cookie{
+		Name:     oauthStateCookie,
+		Value:    state,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   h.production || r.TLS != nil,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   oauthStateMaxAge,
+		Expires:  time.Now().Add(oauthStateMaxAge * time.Second),
+	}
+	if state == "" {
+		cookie.MaxAge = -1
+		cookie.Expires = time.Unix(1, 0)
+	}
+	http.SetCookie(w, cookie)
 }
 
 // accessCookie formats the Set-Cookie value for acm-access-token-cookie.
