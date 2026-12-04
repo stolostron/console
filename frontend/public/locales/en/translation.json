@@ -3063,7 +3063,6 @@
   "Root volume type": "Root volume type",
   "ROSA": "ROSA",
   "ROSA cluster deployments use the AWS Security Token Service for added security. Run the following required steps from a CLI authenticated with both AWS and ROSA.": "ROSA cluster deployments use the AWS Security Token Service for added security. Run the following required steps from a CLI authenticated with both AWS and ROSA.",
-  "ROSA HCP": "ROSA HCP",
   "ROSA prerequisites": "ROSA prerequisites",
   "ROSAControlPlane schema": "ROSAControlPlane schema",
   "Row collapse": "Row collapse",
