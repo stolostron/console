@@ -16,7 +16,7 @@
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.74.0",
     "eslint": "^9.39.5",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-i18n-json": "^4.0.1",
     "eslint-plugin-i18next": "^6.1.5",
     "eslint-plugin-import": "^2.32.0",
