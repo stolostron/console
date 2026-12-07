@@ -24,6 +24,9 @@ import { Policy, PolicyDefinition, PolicyStatusDetails } from '../../../../resou
 import { getGroupFromApiVersion, getISOStringTimestamp } from '../../../../resources/utils'
 import { getPolicyTempRemediation } from '../../common/util'
 import { ViewDiffApiCall } from '../../components/ViewDiffApiCall'
+import { DependencyHealthCell, getDependencySummaryText } from '../PolicyDependenciesCell'
+import { policyKey, policyTemplateScopeKey, type DependencySummary } from '../policyDependencySummary'
+import { usePolicyDependencySummariesByCluster } from '../usePolicyDependencySummaries'
 import { usePolicyDetailsContext } from './PolicyDetailsPage'
 import type { TFunction } from 'i18next'
 import AcmTimestamp from '../../../../lib/AcmTimestamp'
@@ -40,6 +43,11 @@ export interface ResultsTableData {
   policyName: string
   policyNamespace: string
   remediationAction: string
+  dependencySummary?: DependencySummary
+}
+
+export function preserveLegacyPolicyResultsSort(sort: { index: number; direction: 'asc' | 'desc' }) {
+  return { ...sort, index: sort.index >= 3 ? sort.index + 1 : sort.index }
 }
 
 function getTemplateDetailURL(item: ResultsTableData) {
@@ -66,7 +74,7 @@ function templateExists(msg: string): boolean {
     (msg.includes('template-error;') && msg.includes('{{hub')) ||
     msg.includes('Failed to create policy template') ||
     msg.includes('check if you have CRD deployed') ||
-    msg.includes('Dependencies were not satisfied')
+    (msg.includes('template-error;') && msg.includes('Dependencies were not satisfied'))
   )
 }
 
@@ -94,6 +102,41 @@ function getTemplateName(item: ResultsTableData, canCreatePolicy: boolean, t: TF
   )
 }
 
+function PolicyDependencyResultsCell({
+  item,
+  canCreatePolicy,
+  t,
+}: Readonly<{ item: ResultsTableData; canCreatePolicy: boolean; t: TFunction }>) {
+  const hasTemplateDetails =
+    templateExists(item.message) &&
+    item.templateName !== '-' &&
+    item.cluster !== '-' &&
+    item.apiVersion !== '-' &&
+    item.kind !== '-'
+  const destination = hasTemplateDetails && canCreatePolicy ? getTemplateDetailURL(item) : undefined
+  const disabledTooltip = hasTemplateDetails && !canCreatePolicy ? t('rbac.unauthorized') : undefined
+  return (
+    <DependencyHealthCell
+      summary={item.dependencySummary}
+      remediation={item.remediationAction}
+      destination={destination}
+      disabledTooltip={disabledTooltip}
+      ariaLabel={t('View dependencies for {{policy}} on {{cluster}}: {{summary}}', {
+        policy: item.policyName,
+        cluster: item.cluster,
+        summary: getDependencySummaryText(item.dependencySummary, t),
+      })}
+      t={t}
+    />
+  )
+}
+
+function createPolicyDependencyResultsCellRenderer(canCreatePolicy: boolean, t: TFunction) {
+  return (item: ResultsTableData): ReactNode => (
+    <PolicyDependencyResultsCell item={item} canCreatePolicy={canCreatePolicy} t={t} />
+  )
+}
+
 export default function PolicyDetailsResults() {
   const { t } = useTranslation()
   const location = useLocation()
@@ -104,6 +147,18 @@ export default function PolicyDetailsResults() {
   const canCreatePolicy = useIsAnyNamespaceAuthorized(rbacCreate(PolicyDefinition))
   const managedClusterNames = useMemo(() => new Set(managedClusters.map((mc) => mc.metadata.name)), [managedClusters])
   const matchingPolicyResponses = usePropagatedPolicies(policy)
+  const resultClusters = useMemo(
+    () => [
+      ...new Set(
+        matchingPolicyResponses
+          .map((response) => response.metadata.labels?.['policy.open-cluster-management.io/cluster-name'])
+          .filter((name): name is string => Boolean(name))
+      ),
+    ],
+    [matchingPolicyResponses]
+  )
+  const sourcePolicies = useMemo(() => [policy], [policy])
+  const dependencySummariesByCluster = usePolicyDependencySummariesByCluster(sourcePolicies, resultClusters)
 
   const policiesDeployedOnCluster: ResultsTableData[] = useMemo(() => {
     const policyName = policy.metadata.name ?? ''
@@ -124,6 +179,11 @@ export default function PolicyDetailsResults() {
         const template = templates.find(
           (template: any) => template?.objectDefinition?.metadata?.name === detail?.templateMeta?.name
         )
+        const templateScopeKey = policyTemplateScopeKey(
+          template?.objectDefinition?.apiVersion,
+          template?.objectDefinition?.kind,
+          template?.objectDefinition?.metadata?.name
+        )
         status.push({
           templateName: detail.templateMeta.name ?? '-',
           cluster,
@@ -136,11 +196,14 @@ export default function PolicyDetailsResults() {
           policyName,
           policyNamespace,
           remediationAction: getPolicyTempRemediation(policyResponse, template),
+          dependencySummary: templateScopeKey
+            ? dependencySummariesByCluster.get(policyKey(policy))?.get(cluster)?.get(templateScopeKey)
+            : undefined,
         })
       })
     })
     return status
-  }, [matchingPolicyResponses, policy.metadata.name, policy.metadata.namespace])
+  }, [matchingPolicyResponses, policy, dependencySummariesByCluster])
 
   // All clusters the root policy reports status for (always visible regardless of RBAC)
   const allPropagatedClusters = useMemo(
@@ -268,6 +331,17 @@ export default function PolicyDetailsResults() {
         cell: (item: ResultsTableData) => getTemplateName(item, canCreatePolicy, t),
         search: (item: ResultsTableData) => item.templateName,
         exportContent: (item: ResultsTableData) => item.templateName,
+      },
+      {
+        header: t('Dependencies'),
+        sort: (itemA: ResultsTableData, itemB: ResultsTableData) => {
+          const a = itemA.dependencySummary
+          const b = itemB.dependencySummary
+          return (a?.total ?? 0) - (b?.total ?? 0) || (a?.notMet ?? 0) - (b?.notMet ?? 0)
+        },
+        cell: createPolicyDependencyResultsCellRenderer(canCreatePolicy, t),
+        search: (item: ResultsTableData) => getDependencySummaryText(item.dependencySummary, t),
+        exportContent: (item: ResultsTableData) => getDependencySummaryText(item.dependencySummary, t),
       },
       {
         header: t('Message'),
@@ -406,7 +480,7 @@ export default function PolicyDetailsResults() {
                   index: 1,
                   direction: 'desc',
                 }
-              : filterPresets.initialSort
+              : preserveLegacyPolicyResultsSort(filterPresets.initialSort)
           }
           initialSearch={filterPresets.initialSearch}
           searchPlaceholder={t('Find clusters')}
