@@ -1,7 +1,8 @@
 /* Copyright Contributors to the Open Cluster Management project */
-import { render } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter, generatePath, Routes, Route } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
+import type { FleetResourceRequestError } from '~/resources/utils/fleet-resource-request'
 import { policiesState } from '../../../../../atoms'
 import {
   waitForText,
@@ -106,13 +107,35 @@ const policy0: Policy = {
 export const mockPolicy: Policy[] = [rootPolicy, policy0]
 
 // Mock template context for discovered policies
-const mockTemplateDetailsContext = (template: any) => {
+const mockTemplateDetailsContext = (template: any, templateError?: FleetResourceRequestError) => {
   jest.spyOn(PolicyTemplateDetailsPage, 'useTemplateDetailsContext').mockReturnValue({
     clusterName: 'local-cluster',
     template,
+    templateError,
     templateLoading: false,
     handleAuditViolation: jest.fn(),
   })
+}
+
+function renderPolicyHistory(clusterName: string, policies: Policy[]) {
+  const path = generatePath(NavigationPath.policyDetailsHistory, {
+    namespace: 'test',
+    name: rootPolicy.metadata.name!,
+    clusterName,
+    apiGroup: 'policy.open-cluster-management.io',
+    apiVersion: 'v1',
+    kind: 'ConfigurationPolicy',
+    templateName: 'policy-set-with-1-placement-policy-1',
+  })
+  render(
+    <StateProvider initializeStore={(store) => store.set(policiesState, policies)}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path={NavigationPath.policyDetailsHistory} element={<PolicyDetailsHistory />} />
+        </Routes>
+      </MemoryRouter>
+    </StateProvider>
+  )
 }
 
 // Mock templates for discovered policies
@@ -258,6 +281,74 @@ describe('Policy Details History content', () => {
       'template-error; Dependencies were not satisfied: 1 dependencies are still pending (Policy default.policy-pod)'
     )
   })
+
+  test('shows the template error when the selected cluster has no recorded history', async () => {
+    mockTemplateDetailsContext(undefined, { errorMessage: 'Access denied', errorKind: 'forbidden' })
+    renderPolicyHistory('other-cluster', mockPolicy)
+    expect(await screen.findByText('Access denied')).toBeVisible()
+    expect(screen.queryByRole('grid', { name: 'Policy history table' })).not.toBeInTheDocument()
+  })
+
+  test('shows an unexpected missing template error alongside the last recorded evaluation', async () => {
+    mockTemplateDetailsContext(undefined, { errorMessage: 'ConfigurationPolicy not found', errorKind: 'not-found' })
+    renderPolicyHistory('local-cluster', mockPolicy)
+    expect(await screen.findByText('ConfigurationPolicy not found')).toBeVisible()
+    const table = screen.getByRole('grid', { name: 'Policy history table' })
+    expect(within(table).getByText('No violations')).toBeVisible()
+  })
+
+  test('hides the missing-template alert when the newest event reports blocked dependencies', async () => {
+    const policies = structuredClone(mockPendingPolicy)
+    const detail = policies[1].status!.details![0]
+    const errorMessage = `failed to get resource with err: configurationpolicies "${detail.templateMeta.name}" not found`
+    detail.history!.unshift({
+      eventName: 'older',
+      lastTimestamp: '2020-01-01T00:00:00Z',
+      message: 'Compliant; earlier evaluation',
+    })
+    mockTemplateDetailsContext(undefined, { errorMessage, errorReason: 'GetResourceFailed' })
+    renderPolicyHistory('local-cluster', policies)
+
+    const table = await screen.findByRole('grid', { name: 'Policy history table' })
+    expect(within(table).getByText(/Dependencies were not satisfied/)).toBeVisible()
+    expect(screen.queryByText(errorMessage)).not.toBeInTheDocument()
+  })
+
+  test('shows the missing-template alert when a newer event supersedes the dependency failure', async () => {
+    const policies = structuredClone(mockPendingPolicy)
+    policies[1].status!.details![0].history!.push({
+      eventName: 'newer',
+      lastTimestamp: '2026-12-10T17:00:00Z',
+      message: 'NonCompliant; resource differs',
+    })
+    mockTemplateDetailsContext(undefined, { errorMessage: 'ConfigurationPolicy not found', errorKind: 'not-found' })
+    renderPolicyHistory('local-cluster', policies)
+
+    const table = await screen.findByRole('grid', { name: 'Policy history table' })
+    expect(within(table).getByText('resource differs')).toBeVisible()
+    expect(screen.getByText('ConfigurationPolicy not found')).toBeVisible()
+  })
+
+  test.each(['local-cluster', 'klusterlet-local-cluster'])(
+    'shows recorded history from namespace %s when the selected cluster template cannot be read',
+    async (clusterNamespace) => {
+      const [root, replica] = structuredClone(mockPendingPolicy)
+      root.status!.status![0].clusternamespace = clusterNamespace
+      replica.metadata.namespace = clusterNamespace
+      replica.metadata.labels!['policy.open-cluster-management.io/cluster-namespace'] = clusterNamespace
+      mockTemplateDetailsContext(undefined, {
+        errorMessage: 'Access denied',
+        errorKind: 'forbidden',
+        errorReason: 'NotFound',
+      })
+
+      renderPolicyHistory('local-cluster', [root, replica])
+
+      const table = await screen.findByRole('grid', { name: 'Policy history table' })
+      expect(within(table).getByText(/Dependencies were not satisfied/)).toBeVisible()
+      expect(await screen.findByText('Access denied')).toBeVisible()
+    }
+  )
 
   test('Should render history for discovered ConfigurationPolicy', async () => {
     mockTemplateDetailsContext(mockConfigurationPolicyTemplate)

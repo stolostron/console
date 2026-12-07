@@ -30,6 +30,8 @@ import { usePolicyDependencySummariesByCluster } from '../usePolicyDependencySum
 import { usePolicyDetailsContext } from './PolicyDetailsPage'
 import type { TFunction } from 'i18next'
 import AcmTimestamp from '../../../../lib/AcmTimestamp'
+import PolicyDependencyAlert from './PolicyDependencyAlert'
+import { getLatestPolicyEvent, getPolicyDependencyStatus, isDependencyFailureMessage } from './policyDependencyStatus'
 
 export interface ResultsTableData {
   templateName: string
@@ -69,30 +71,24 @@ function getTemplateDetailURL(item: ResultsTableData) {
   })
 }
 
-function templateExists(msg: string): boolean {
+function templateExists({ status, message }: ResultsTableData): boolean {
   return !(
-    (msg.includes('template-error;') && msg.includes('{{hub')) ||
-    msg.includes('Failed to create policy template') ||
-    msg.includes('check if you have CRD deployed') ||
-    (msg.includes('template-error;') && msg.includes('Dependencies were not satisfied'))
+    (message.includes('template-error;') && message.includes('{{hub')) ||
+    message.includes('Failed to create policy template') ||
+    message.includes('check if you have CRD deployed') ||
+    (status === 'Pending' && isDependencyFailureMessage(message))
   )
 }
 
 function getTemplateName(item: ResultsTableData, canCreatePolicy: boolean, t: TFunction): ReactNode {
-  if (!templateExists(item?.message ?? '')) {
+  if (!templateExists(item)) {
     return item.templateName
   }
 
-  const templateDetailURL = getTemplateDetailURL(item)
-
   return canCreatePolicy ? (
-    templateDetailURL ? (
-      <span>
-        <Link to={templateDetailURL}>{item.templateName}</Link>
-      </span>
-    ) : (
-      item.templateName
-    )
+    <span>
+      <Link to={getTemplateDetailURL(item)}>{item.templateName}</Link>
+    </span>
   ) : (
     <Tooltip content={t('rbac.unauthorized')}>
       <span className="link-disabled" id="template-name-link-disabled">
@@ -108,7 +104,7 @@ function PolicyDependencyResultsCell({
   t,
 }: Readonly<{ item: ResultsTableData; canCreatePolicy: boolean; t: TFunction }>) {
   const hasTemplateDetails =
-    templateExists(item.message) &&
+    templateExists(item) &&
     item.templateName !== '-' &&
     item.cluster !== '-' &&
     item.apiVersion !== '-' &&
@@ -146,6 +142,19 @@ export default function PolicyDetailsResults() {
   const managedClusters = useSharedValue(managedClustersState)
   const canCreatePolicy = useIsAnyNamespaceAuthorized(rbacCreate(PolicyDefinition))
   const managedClusterNames = useMemo(() => new Set(managedClusters.map((mc) => mc.metadata.name)), [managedClusters])
+  const availableClusterNames = useMemo(
+    () =>
+      new Set(
+        managedClusters
+          .filter((cluster) =>
+            cluster.status?.conditions?.some(
+              (condition) => condition.type === 'ManagedClusterConditionAvailable' && condition.status === 'True'
+            )
+          )
+          .map((cluster) => cluster.metadata.name ?? '')
+      ),
+    [managedClusters]
+  )
   const matchingPolicyResponses = usePropagatedPolicies(policy)
   const resultClusters = useMemo(
     () => [
@@ -159,6 +168,10 @@ export default function PolicyDetailsResults() {
   )
   const sourcePolicies = useMemo(() => [policy], [policy])
   const dependencySummariesByCluster = usePolicyDependencySummariesByCluster(sourcePolicies, resultClusters)
+  const dependencyStatus = useMemo(
+    () => getPolicyDependencyStatus(policy, matchingPolicyResponses, availableClusterNames),
+    [policy, matchingPolicyResponses, availableClusterNames]
+  )
 
   const policiesDeployedOnCluster: ResultsTableData[] = useMemo(() => {
     const policyName = policy.metadata.name ?? ''
@@ -184,6 +197,7 @@ export default function PolicyDetailsResults() {
           template?.objectDefinition?.kind,
           template?.objectDefinition?.metadata?.name
         )
+        const latestEvent = getLatestPolicyEvent(detail.history)
         status.push({
           templateName: detail.templateMeta.name ?? '-',
           cluster,
@@ -191,8 +205,8 @@ export default function PolicyDetailsResults() {
           apiVersion: template?.objectDefinition.apiVersion ?? '-',
           kind: template?.objectDefinition.kind ?? '-',
           status: detail.compliant ?? 'no-status',
-          message: (detail?.history && detail.history[0]?.message) ?? '-',
-          timestamp: detail?.history && detail?.history[0]?.lastTimestamp,
+          message: latestEvent?.message ?? '-',
+          timestamp: latestEvent?.lastTimestamp,
           policyName,
           policyNamespace,
           remediationAction: getPolicyTempRemediation(policyResponse, template),
@@ -347,33 +361,25 @@ export default function PolicyDetailsResults() {
         header: t('Message'),
         sort: 'message',
         cell: (item: ResultsTableData) => {
-          const policyName = item?.policyName
-          const policyNamespace = item?.policyNamespace
-          const cluster = item?.cluster
-          const templateName = item?.templateName
-          const apiVersion = item?.apiVersion
-          const kind = item?.kind
-          const prunedMessage = item?.message.split(';').slice(1).join(';').trimStart()
-          if (prunedMessage && policyName && policyNamespace && cluster && templateName && apiVersion && kind) {
-            const templateDetailURL = getTemplateDetailURL(item)
-            const templateLink = canCreatePolicy ? (
-              templateDetailURL && <Link to={templateDetailURL}>{t('View details')}</Link>
-            ) : (
-              <Tooltip content={t('rbac.unauthorized')}>
-                <span className="link-disabled">{t('View details')}</span>
-              </Tooltip>
-            )
-            const renderLink = templateExists(prunedMessage)
-            return (
-              <div>
-                {/* message may need to be limited to 300 chars? */}
-                {prunedMessage}
-                {renderLink && ' - '}
-                {renderLink && templateLink}
-              </div>
-            )
-          }
-          return '-'
+          const { policyName, policyNamespace, cluster, templateName, apiVersion, kind } = item
+          const prunedMessage = item.message.split(';').slice(1).join(';').trimStart()
+          if (!prunedMessage || !policyName || !policyNamespace || !cluster || !templateName || !apiVersion || !kind)
+            return '-'
+          if (!templateExists(item)) return <div>{prunedMessage}</div>
+
+          return (
+            <div>
+              {prunedMessage}
+              {' - '}
+              {canCreatePolicy ? (
+                <Link to={getTemplateDetailURL(item)}>{t('View details')}</Link>
+              ) : (
+                <Tooltip content={t('rbac.unauthorized')}>
+                  <span className="link-disabled">{t('View details')}</span>
+                </Tooltip>
+              )}
+            </div>
+          )
         },
         search: (item: ResultsTableData) => item.message,
         exportContent: (item: ResultsTableData) => {
@@ -445,6 +451,7 @@ export default function PolicyDetailsResults() {
 
   return (
     <PageSection hasBodyWrapper={false}>
+      <PolicyDependencyAlert {...dependencyStatus} />
       <Title headingLevel="h3">{t('Clusters')}</Title>
       {hasPartialAccess && (
         <Alert
