@@ -92,7 +92,7 @@ export async function fireManagedClusterView(
   // (create, poll, delete) in a single call. Example:
   //
   // jest.mock('uuid', () => ({ v4: jest.fn() }))
-  // const mockUuidV4 = jest.mocked(uuidv4)
+  // const mockUuidV4 = jest.mocked(uuidv4 as () => string)
   // mockUuidV4.mockReturnValue('MOCKED_UUID')
   //
   // const mcvNocks = nockManagedClusterView('MOCKED_UUID', 'cluster-ns', scope, status)

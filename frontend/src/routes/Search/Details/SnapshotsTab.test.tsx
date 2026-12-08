@@ -24,7 +24,7 @@ jest.mock('uuid', () => ({
   v4: jest.fn(),
 }))
 
-const mockUuidV4 = jest.mocked(uuidv4)
+const mockUuidV4 = jest.mocked(uuidv4 as () => string)
 const MOCKED_UUID = 'MOCKED_UUID'
 
 const mockSettings: Settings = {
