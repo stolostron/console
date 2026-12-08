@@ -35,11 +35,10 @@ import {
   ManagedClusterApiVersion,
   ManagedClusterKind,
 } from '../../resources'
-import { getISOStringTimestamp } from '../../resources/utils'
+
 import { AcmToastGroup, AcmToastProvider } from '../../ui-components'
 import {
   acmExtension,
-  mockApplication0,
   mockApplicationSet0,
   mockApplicationSet1,
   mockArgoApplication1,
@@ -89,7 +88,6 @@ const applicationAggregate = {
   res: {
     page: 1,
     items: [
-      mockApplication0,
       mockApplicationSet0,
       mockApplicationSet1,
       mockArgoApplication1,
@@ -106,7 +104,6 @@ const fetchAggregate = {
   res: {
     page: 1,
     items: [
-      mockApplication0,
       mockApplicationSet0,
       mockApplicationSet1,
       mockArgoApplication1,
@@ -190,8 +187,7 @@ describe('Applications Page', () => {
   test('should display info', async () => {
     // wait for page to load
     await waitForText('feng-remote-argo8')
-    expect(screen.getByText(mockApplication0.metadata.namespace!)).toBeTruthy()
-    expect(screen.getAllByText('Local')).toBeTruthy()
+    expect(screen.queryByText('application-0')).not.toBeInTheDocument()
 
     // appset
     expect(screen.getByText(mockApplicationSet0.metadata.name!)).toBeTruthy()
@@ -287,7 +283,7 @@ describe('Applications Page', () => {
     await waitForText('feng-remote-argo8')
 
     // click delete
-    await clickElement(screen.getAllByRole('button', { name: /actions/i })[1])
+    await clickElement(screen.getAllByRole('button', { name: /actions/i })[0])
     await clickElement(screen.getByText(/delete application/i))
     expect(screen.getByText(/permanently delete applicationset applicationset-0\?/i)).toBeTruthy()
   })
@@ -374,7 +370,6 @@ describe('Applications Page', () => {
     expect(blobConstructorSpy).toHaveBeenCalledWith(
       [
         'Name,Type,Model,Namespace,Clusters,Sources,Labels,Health Status,Sync Status,Pod Status,Created\n' +
-          `"application-0","-","-","namespace-0","Local",-,-,"-","-","-","${getISOStringTimestamp(applicationAggregate.res.items[0].metadata?.creationTimestamp || '')}"\n` +
           '"applicationset-0","Application set","-","openshift-gitops","None","testapp",-,"-","-","-",-\n' +
           '"applicationset-1","Application set","-","openshift-gitops","None","testapp",-,"-","-","-",-\n' +
           '"argoapplication-1","Argo CD","-","argoapplication-1-ns","None","foo",-,"-","-","-",-\n' +

@@ -177,6 +177,20 @@ func TestApplicationsAndStatuses(t *testing.T) {
 				},
 			}),
 		},
+		"app.k8s.io/v1beta1|Application": {
+			uObj("app.k8s.io/v1beta1", "Application", "legacy-sub-app", "default", map[string]any{
+				"metadata": map[string]any{
+					"name":      "legacy-sub-app",
+					"namespace": "default",
+					"annotations": map[string]any{
+						"apps.open-cluster-management.io/subscriptions": "default/sub",
+					},
+				},
+			}),
+		},
+		"apps.open-cluster-management.io/v1|Subscription": {
+			uObj("apps.open-cluster-management.io/v1", "Subscription", "sub", "default", nil),
+		},
 	}
 	h := testHandler(t, lister)
 	resp := postAggregate(t, h, "/aggregate/applications", RequestListView{Page: 1, PerPage: 10})
@@ -189,7 +203,7 @@ func TestApplicationsAndStatuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if list.ProcessedItemCount != 1 || len(list.Items) != 1 {
-		t.Fatalf("list %+v", list)
+		t.Fatalf("expected 1 app (argo only), got %d: %+v", list.ProcessedItemCount, list)
 	}
 	if !list.IsPreProcessed {
 		t.Fatal("test breakpoint 0 should preprocess")
@@ -205,10 +219,13 @@ func TestApplicationsAndStatuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st.ItemCount != "1" {
-		t.Fatalf("itemCount %q", st.ItemCount)
+		t.Fatalf("itemCount %q, want 1", st.ItemCount)
 	}
 	if st.FilterCounts["type"]["argo"] != 1 {
-		t.Fatalf("counts %+v", st.FilterCounts)
+		t.Fatalf("argo count %+v", st.FilterCounts)
+	}
+	if st.FilterCounts["type"]["subscription"] != 0 {
+		t.Fatalf("subscription should be excluded, got %+v", st.FilterCounts["type"])
 	}
 }
 
