@@ -27,6 +27,8 @@ export function AcmCatalogView({
   onBack,
   onCancel,
   customCatalogSection,
+  cardWidth,
+  catalogSectionBackgroundColor,
 }: Readonly<{
   items: ICatalogCard[]
   itemKeyFn: (card: ICatalogCard) => string
@@ -34,6 +36,8 @@ export function AcmCatalogView({
   onBack?: () => void
   onCancel?: () => void
   customCatalogSection?: ReactNode
+  cardWidth?: number
+  catalogSectionBackgroundColor?: string
 }>) {
   const { t } = useTranslation()
   const paginationTitles = usePaginationTitles()
@@ -55,8 +59,12 @@ export function AcmCatalogView({
           </EmptyState>
         </div>
       ) : (
-        <PageSection hasBodyWrapper={false} className="pf-v6-u-flex-grow-1 pf-v6-u-p-lg">
-          <AcmCatalog keyFn={itemKeyFn} items={pagedItems} itemToCardFn={itemToCardFn} />
+        <PageSection
+          hasBodyWrapper={false}
+          className="pf-v6-u-flex-grow-1 pf-v6-u-p-lg"
+          style={catalogSectionBackgroundColor ? { backgroundColor: catalogSectionBackgroundColor } : undefined}
+        >
+          <AcmCatalog keyFn={itemKeyFn} items={pagedItems} itemToCardFn={itemToCardFn} cardWidth={cardWidth} />
           {customCatalogSection}
         </PageSection>
       )}
