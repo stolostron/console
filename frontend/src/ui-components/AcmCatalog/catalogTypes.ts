@@ -47,6 +47,7 @@ export interface ICatalogCard {
   items?: (ICatalogCardDescription | ICatalogCardList)[]
   labels?: { label: string; color?: CatalogColor }[]
   learnMore?: string
+  learnMoreLabel?: string
   badge?: string
   badgeColor?: CatalogColor
   badgeTooltip?: string
