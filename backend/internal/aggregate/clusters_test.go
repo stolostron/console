@@ -175,7 +175,7 @@ func TestApplicationClustersPaths(t *testing.T) {
 	local := &Cluster{Name: "local-cluster"}
 	clusters := []Cluster{{Name: "local-cluster"}, {Name: "remote"}}
 	flux := map[string]any{"status": map[string]any{"cluster": "remote"}}
-	if cs := e.applicationClusters(flux, kindFlux, nil, nil, local, clusters); cs[0] != "remote" {
+	if cs := e.applicationClusters(flux, kindFlux, local, clusters); cs[0] != "remote" {
 		t.Fatalf("flux %v", cs)
 	}
 	pullSet := map[string]any{
@@ -193,40 +193,9 @@ func TestApplicationClustersPaths(t *testing.T) {
 	e.pulledAppSetMap = map[string][]map[string]any{
 		"argocd/set": {{"cluster": "remote-a"}, {"cluster": "remote-b"}},
 	}
-	got := e.applicationClusters(pullSet, kindAppSet, nil, nil, local, clusters)
+	got := e.applicationClusters(pullSet, kindAppSet, local, clusters)
 	if len(got) != 2 {
 		t.Fatalf("pull %v", got)
-	}
-}
-
-func TestSubscriptionClustersAndLocalSkip(t *testing.T) {
-	app := map[string]any{
-		"metadata": map[string]any{
-			"annotations": map[string]any{
-				"apps.open-cluster-management.io/subscriptions": "ns/sub,ns/sub-local",
-			},
-		},
-	}
-	subs := []map[string]any{{
-		"metadata": map[string]any{"name": "sub", "namespace": "ns"},
-		"spec": map[string]any{
-			"placement": map[string]any{"placementRef": map[string]any{"name": "place"}},
-		},
-	}}
-	pd := []map[string]any{{
-		"metadata": map[string]any{
-			"labels": map[string]any{"cluster.open-cluster-management.io/placement": "place"},
-		},
-		"status": map[string]any{
-			"decisions": []any{map[string]any{"clusterName": "c1"}},
-		},
-	}}
-	got := subscriptionClusters(app, subs, pd)
-	if len(got) != 1 || got[0] != "c1" {
-		t.Fatalf("%v", got)
-	}
-	if !isLocalSubscription("ns/sub-local", []string{"ns/sub", "ns/sub-local"}) {
-		t.Fatal("local sub")
 	}
 }
 

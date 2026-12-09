@@ -168,12 +168,20 @@ func TestMulticloudAggregatePath(t *testing.T) {
 func TestApplicationsAndStatuses(t *testing.T) {
 	lister := MapLister{
 		"cluster.open-cluster-management.io/v1|ManagedCluster": {localCluster()},
-		"app.k8s.io/v1beta1|Application": {
-			uObj("app.k8s.io/v1beta1", "Application", "test-app", "default", map[string]any{
+		"argoproj.io/v1alpha1|Application": {
+			uObj("argoproj.io/v1alpha1", "Application", "test-app", "default", map[string]any{
 				"metadata": map[string]any{
 					"name":              "test-app",
 					"namespace":         "default",
 					"creationTimestamp": "2024-01-01T00:00:00Z",
+				},
+			}),
+		},
+		"app.k8s.io/v1beta1|Application": {
+			uObj("app.k8s.io/v1beta1", "Application", "legacy-sub-app", "default", map[string]any{
+				"metadata": map[string]any{
+					"name":      "legacy-sub-app",
+					"namespace": "default",
 					"annotations": map[string]any{
 						"apps.open-cluster-management.io/subscriptions": "default/sub",
 					},
@@ -195,7 +203,7 @@ func TestApplicationsAndStatuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if list.ProcessedItemCount != 1 || len(list.Items) != 1 {
-		t.Fatalf("list %+v", list)
+		t.Fatalf("expected 1 app (argo only), got %d: %+v", list.ProcessedItemCount, list)
 	}
 	if !list.IsPreProcessed {
 		t.Fatal("test breakpoint 0 should preprocess")
@@ -211,13 +219,13 @@ func TestApplicationsAndStatuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st.ItemCount != "1" {
-		t.Fatalf("itemCount %q", st.ItemCount)
+		t.Fatalf("itemCount %q, want 1", st.ItemCount)
 	}
-	if st.FilterCounts["type"]["subscription"] != 1 {
-		t.Fatalf("counts %+v", st.FilterCounts)
+	if st.FilterCounts["type"]["argo"] != 1 {
+		t.Fatalf("argo count %+v", st.FilterCounts)
 	}
-	if len(st.FilterCounts["healthStatus"]) != 0 || len(st.FilterCounts["podStatuses"]) != 0 {
-		t.Fatalf("status counts should stay empty for subscription: %+v", st.FilterCounts)
+	if st.FilterCounts["type"]["subscription"] != 0 {
+		t.Fatalf("subscription should be excluded, got %+v", st.FilterCounts["type"])
 	}
 }
 
