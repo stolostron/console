@@ -41,6 +41,12 @@ export interface ClusterDeployment {
         }
         region: string
       }
+      gcp?: {
+        region?: string
+      }
+      azure?: {
+        region?: string
+      }
       agentBareMetal?: {
         agentSelector?: Selector
       }

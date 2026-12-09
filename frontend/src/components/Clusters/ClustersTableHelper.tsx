@@ -506,6 +506,24 @@ export function useClusterSetColumn(): IAcmTableColumn<Cluster> {
   }
 }
 
+export function useClusterRegionColumn(): IAcmTableColumn<Cluster> {
+  const { t } = useTranslation()
+  return {
+    header: t('table.region'),
+    sort: 'region',
+    search: 'region',
+    cell: (cluster, search) => (
+      <span style={{ whiteSpace: 'nowrap' }}>
+        <HighlightSearchText text={cluster.region ?? '-'} searchText={search} useFuzzyHighlighting />
+      </span>
+    ),
+    exportContent: (cluster) => cluster.region ?? '-',
+    id: 'region',
+    order: 13,
+    isDefault: false,
+  }
+}
+
 export function useGPUCountColumn(): IAcmTableColumn<Cluster> {
   const { t } = useTranslation()
   const { clusterManagementAddonsState, useIsObservabilityInstalled } = useSharedAtoms()
@@ -940,6 +958,7 @@ export function useTableColumns({
   const clusterNodesColumn = useClusterNodesColumn()
   const clusterAddonsColumn = useClusterAddonColumn()
   const clusterCreatedDataColumn = useClusterCreatedDateColumn()
+  const clusterRegionColumn = useClusterRegionColumn()
   const gpuCountColumn = useGPUCountColumn()
 
   const modalColumns = useModalColumns(clusterNameColumnModal, clusterStatusColumn, clusterProviderColumn)
@@ -957,6 +976,7 @@ export function useTableColumns({
       clusterNodesColumn,
       clusterAddonsColumn,
       clusterCreatedDataColumn,
+      clusterRegionColumn,
       ...(isObservabilityInstalled ? [gpuCountColumn] : []),
       ...(hideTableActions
         ? []
@@ -981,6 +1001,7 @@ export function useTableColumns({
       clusterNodesColumn,
       clusterAddonsColumn,
       clusterCreatedDataColumn,
+      clusterRegionColumn,
       gpuCountColumn,
       hideTableActions,
       isObservabilityInstalled,
