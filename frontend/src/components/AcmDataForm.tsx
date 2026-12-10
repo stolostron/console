@@ -610,6 +610,17 @@ export function AcmDataFormWizard(props: {
             <ActionListGroup>
               <ActionListItem>
                 <Button
+                  variant="secondary"
+                  onClick={activeStep?.id === firstSection?.title && formData.back ? formData.back : goToPrevStep}
+                  isDisabled={
+                    formData.back ? false : activeStep?.id === firstSection?.title || isSubmitting || props.isDisabled
+                  }
+                >
+                  {formData.backLabel}
+                </Button>
+              </ActionListItem>
+              <ActionListItem>
+                <Button
                   variant="primary"
                   onClick={(event) => {
                     setShowSectionErrors((showSectionErrors) => {
@@ -630,17 +641,6 @@ export function AcmDataFormWizard(props: {
                   }
                 >
                   {formData.nextLabel}
-                </Button>
-              </ActionListItem>
-              <ActionListItem>
-                <Button
-                  variant="secondary"
-                  onClick={activeStep?.id === firstSection?.title && formData.back ? formData.back : goToPrevStep}
-                  isDisabled={
-                    formData.back ? false : activeStep?.id === firstSection?.title || isSubmitting || props.isDisabled
-                  }
-                >
-                  {formData.backLabel}
                 </Button>
               </ActionListItem>
               <ActionListItem>
