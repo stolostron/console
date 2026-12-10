@@ -650,7 +650,7 @@ describe('PolicyTemplateDependencies', () => {
     let leafTreeItem = leafLink.closest('[role="treeitem"]') as HTMLElement
     expect(await screen.findByRole('link', { name: 'shared-child' })).toBeInTheDocument()
     expect(leafTreeItem).toHaveClass('pf-m-expanded')
-    expect(within(leafTreeItem).getByRole('group', { name: 'NonCompliant' })).toBeInTheDocument()
+    expect(within(leafTreeItem).getByRole('status', { name: 'NonCompliant' })).toBeInTheDocument()
     const callsBeforeStatusUpdate = jest.mocked(resourceRequest.getResource).mock.calls.length
     expect(callsBeforeStatusUpdate).toBeGreaterThan(0)
 

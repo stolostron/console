@@ -1067,9 +1067,9 @@ export function PolicyTemplateDependencies() {
           {expectedTooltip ? (
             <Tooltip content={expectedTooltip} trigger="mouseenter focus">
               {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The status tooltip is keyboard-accessible on focus. */}
-              <span role="group" tabIndex={0} aria-label={observed} data-testid="dependency-status-pill">
+              <output tabIndex={0} aria-label={observed} data-testid="dependency-status-pill">
                 {statusPill}
-              </span>
+              </output>
             </Tooltip>
           ) : (
             statusPill
