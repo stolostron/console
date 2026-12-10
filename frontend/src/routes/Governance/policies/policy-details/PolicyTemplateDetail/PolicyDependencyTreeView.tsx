@@ -1,7 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import { Button, Card, CardBody, CardTitle, Flex, FlexItem, Tooltip, TreeView } from '@patternfly/react-core'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Component, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '~/lib/acm-i18next'
 import { presentPolicyDependencyTree, type PolicyDependencyItem } from './policyDependencyTreePresentation'
 
@@ -9,6 +9,34 @@ interface PolicyDependencyTreeViewProps {
   items: PolicyDependencyItem[]
   onLoadChildren: (id: string) => void
   treeClassName?: string
+}
+
+type TreeBodyProps = { id: string; children: ReactNode }
+
+/** Capture focus before React moves a dependency into or out of a group. */
+class DependencyTreeBody extends Component<TreeBodyProps> {
+  getSnapshotBeforeUpdate() {
+    const focused = document.activeElement
+    return focused instanceof HTMLElement && document.getElementById(this.props.id)?.contains(focused) ? focused : null
+  }
+
+  componentDidUpdate(_previousProps: TreeBodyProps, _previousState: unknown, focused: HTMLElement | null) {
+    // PatternFly sets the first tab stop on mount. A regroup can remove that row while focus is elsewhere.
+    const tree = document.getElementById(this.props.id)
+    let entry = tree?.querySelector<HTMLButtonElement>('button[tabindex="0"]:not([inert] *)')
+    if (!entry) {
+      entry = tree?.querySelector<HTMLButtonElement>('button:not(:disabled):not([inert] *)')
+      if (entry) entry.tabIndex = 0
+    }
+    if (focused && document.activeElement === document.body) {
+      const target = focused.isConnected && !focused.closest('[inert]') ? focused : entry
+      target?.focus()
+    }
+  }
+
+  render() {
+    return <CardBody id={this.props.id}>{this.props.children}</CardBody>
+  }
 }
 
 /** Mount a separate view for each cluster/template so expansion stays local to that tree. */
@@ -20,9 +48,9 @@ export function PolicyDependencyTreeView({
   const { t } = useTranslation()
   const treeId = useId()
   const [showAll, setShowAll] = useState(false)
-  const [compactOverrides, setCompactOverrides] = useState(new Map<string, boolean>())
-  const [fullOverrides, setFullOverrides] = useState(new Map<string, boolean>())
-  const overrides = showAll ? fullOverrides : compactOverrides
+  const [compactExpansion, setCompactExpansion] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const [fullOverrides, setFullOverrides] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const overrides = showAll ? fullOverrides : compactExpansion
   const requested = useRef<string | undefined>(undefined)
   const plan = useMemo(
     () =>
@@ -37,6 +65,11 @@ export function PolicyDependencyTreeView({
     [items, showAll, overrides, t]
   )
 
+  // PatternFly keeps an automatically opened row expanded until the user collapses it.
+  useEffect(() => {
+    if (!showAll && plan.expansion !== compactExpansion) setCompactExpansion(plan.expansion)
+  }, [compactExpansion, plan.expansion, showAll])
+
   // Advance one branch after traversal publishes the preceding branch's result. All reads,
   // caching, terminal states and per-branch concurrency remain the responsibility of traversal.
   useEffect(() => {
@@ -47,7 +80,7 @@ export function PolicyDependencyTreeView({
 
   function setExpanded(id: string | undefined, expanded: boolean) {
     if (!id) return
-    const update = showAll ? setFullOverrides : setCompactOverrides
+    const update = showAll ? setFullOverrides : setCompactExpansion
     update((previous) => new Map(previous).set(id, expanded))
   }
 
@@ -55,7 +88,7 @@ export function PolicyDependencyTreeView({
   if (showAll) buttonLabel = t('Show less')
   else if (plan.hiddenCount) buttonLabel = t('Show all ({{count}})', { count: plan.hiddenCount })
 
-  return (
+  return items.length === 0 ? null : (
     <Card>
       <CardTitle>
         <Flex justifyContent={{ default: 'justifyContentSpaceBetween' }}>
@@ -86,7 +119,7 @@ export function PolicyDependencyTreeView({
           )}
         </Flex>
       </CardTitle>
-      <CardBody id={treeId}>
+      <DependencyTreeBody id={treeId}>
         <TreeView
           key={showAll ? 'full' : 'compact'}
           aria-label={t('Policy template dependencies')}
@@ -95,9 +128,8 @@ export function PolicyDependencyTreeView({
           onExpand={(_event, item) => setExpanded(item.id, true)}
           onCollapse={(_event, item) => setExpanded(item.id, false)}
           hasGuides
-          hasSelectableNodes
         />
-      </CardBody>
+      </DependencyTreeBody>
     </Card>
   )
 }

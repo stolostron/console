@@ -38,9 +38,9 @@ function partitionSiblings(items: PolicyDependencyItem[]) {
 
 type GroupKind = 'met' | 'more'
 
-/** Reserve initial expansion for the nearest visible problems before considering deeper descendants. */
-function defaultExpandedIds(items: PolicyDependencyItem[]) {
-  const expanded = new Set<string>()
+/** Add defaults for the nearest problems while preserving prior expansion and manual collapses. */
+function getCompactExpansion(items: PolicyDependencyItem[], previous: ReadonlyMap<string, boolean>) {
+  const expanded = new Map(previous)
   const levels = [items]
   let remaining = INITIAL_LIMIT
   for (const siblings of levels) {
@@ -48,13 +48,14 @@ function defaultExpandedIds(items: PolicyDependencyItem[]) {
     for (const item of [...visible, ...other]) {
       const result = item.dependency?.result
       const problemBranch = result !== undefined && result !== 'met' && (item.children?.length || item.loadState)
-      if (!item.defaultExpanded && !(problemBranch && remaining > 0)) continue
-      if (problemBranch) remaining--
-      expanded.add(item.id)
-      if (item.children) levels.push(item.children)
+      if (item.defaultExpanded || (problemBranch && remaining > 0)) {
+        if (problemBranch) remaining--
+        if (!expanded.has(item.id)) expanded.set(item.id, true)
+      }
+      if (expanded.get(item.id) && item.children) levels.push(item.children)
     }
   }
-  return expanded
+  return expanded.size === previous.size ? previous : expanded
 }
 
 export function presentPolicyDependencyTree(
@@ -64,16 +65,16 @@ export function presentPolicyDependencyTree(
   groupLabel: (kind: GroupKind, count: number) => string,
   loadingLabel: string
 ) {
-  const defaults = defaultExpandedIds(items)
+  const expansion = showAll ? overrides : getCompactExpansion(items, overrides)
   const loadStates = new Map<string, PolicyDependencyItem['loadState']>()
   let nextLoad: string | undefined
   let hiddenCount = 0
   let hasCollapsedBranch = false
 
   function row(item: PolicyDependencyItem, visible: boolean): TreeViewDataItem {
-    const expanded = overrides.get(item.id) ?? (showAll || defaults.has(item.id))
     if (item.loadState) loadStates.set(item.id, item.loadState)
     if (!item.children?.length && !item.loadState) return item
+    const expanded = expansion.get(item.id) ?? showAll
     if (visible && !expanded) hasCollapsedBranch = true
     if (visible && expanded && item.loadState === 'unloaded') nextLoad ??= item.id
     const children = item.children?.length
@@ -82,30 +83,33 @@ export function presentPolicyDependencyTree(
     return { ...item, defaultExpanded: expanded, children }
   }
 
+  function groupRows(kind: GroupKind, group: PolicyDependencyItem[], parentId: string, visible: boolean) {
+    if (!group.length) return []
+    if (showAll) return group.map((item) => row(item, visible))
+
+    const id = parentId + ':group:' + kind
+    const expanded = expansion.get(id) ?? false
+    if (visible && !expanded) hiddenCount += group.length
+    return [
+      {
+        id,
+        name: groupLabel(kind, group.length),
+        defaultExpanded: expanded,
+        children: group.map((item) => row(item, visible && expanded)),
+      },
+    ]
+  }
+
   function siblings(nodes: PolicyDependencyItem[], parentId: string, visible: boolean): TreeViewDataItem[] {
     const { visible: first, more, met, other } = partitionSiblings(nodes)
-    const result = first.map((item) => row(item, visible))
-    function appendGroup(kind: GroupKind, group: PolicyDependencyItem[]) {
-      if (!group.length) return
-      if (showAll) {
-        result.push(...group.map((item) => row(item, visible)))
-      } else {
-        const id = parentId + ':group:' + kind
-        const expanded = overrides.get(id) ?? false
-        if (visible && !expanded) hiddenCount += group.length
-        result.push({
-          id,
-          name: groupLabel(kind, group.length),
-          defaultExpanded: expanded,
-          children: group.map((item) => row(item, visible && expanded)),
-        })
-      }
-    }
-    appendGroup('more', more)
-    appendGroup('met', met)
-    return result.concat(other.map((item) => row(item, visible)))
+    return [
+      ...first.map((item) => row(item, visible)),
+      ...groupRows('more', more, parentId, visible),
+      ...groupRows('met', met, parentId, visible),
+      ...other.map((item) => row(item, visible)),
+    ]
   }
 
   const data = siblings(items, '', true)
-  return { data, hiddenCount, hasCollapsedBranch, loadStates, nextLoad }
+  return { data, expansion, hiddenCount, hasCollapsedBranch, loadStates, nextLoad }
 }

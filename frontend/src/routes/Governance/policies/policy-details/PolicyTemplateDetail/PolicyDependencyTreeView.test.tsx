@@ -85,6 +85,72 @@ it('defaults to three problems and keeps missing and unknown distinct from met a
   expect(labels()).toEqual(['a', 'm', 'z', 'missing', 'unknown', 'healthy', 'reading'])
 })
 
+it('keeps an open branch loadable when its status changes and honors a subsequent manual collapse', async () => {
+  const user = userEvent.setup()
+  const load = jest.fn()
+  const child = { ...policy('child'), loadState: 'unloaded' as const }
+  const parent = (result: DependencyEvaluationResult) => ({ ...policy('parent', result), children: [child] })
+  const tree = (result: DependencyEvaluationResult) => (
+    <PolicyDependencyTreeView items={[parent(result)]} onLoadChildren={load} />
+  )
+  const { rerender } = render(tree('unmet'))
+  expect(screen.getByText('child')).toBeVisible()
+  rerender(tree('met'))
+  await user.click(screen.getByRole('button', { name: 'child' }))
+  expect(load.mock.calls).toEqual([['child']])
+
+  await user.click(screen.getByRole('button', { name: 'parent' }))
+  rerender(tree('unmet'))
+  expect(screen.queryByText('child')).toBeNull()
+})
+
+it('opens and closes a count group using its labeled row button', async () => {
+  const user = userEvent.setup()
+  const items = ['a', 'b', 'c', 'd'].map((name) => policy(name))
+  const load = jest.fn()
+  const { rerender } = render(<PolicyDependencyTreeView items={[]} onLoadChildren={load} />)
+  expect(screen.queryByRole('tree')).toBeNull()
+  rerender(<PolicyDependencyTreeView items={items} onLoadChildren={load} />)
+  const groupButton = screen.getByRole('button', { name: '1 met dependency' })
+  await user.tab()
+  await user.tab()
+  await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}')
+  expect(groupButton).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(screen.getByText('d')).toBeVisible()
+  await user.keyboard(' ')
+  expect(screen.queryByText('d')).toBeNull()
+  expect(groupButton).toHaveFocus()
+})
+
+it('keeps keyboard focus in the tree when the focused dependency moves into a collapsed group', async () => {
+  const user = userEvent.setup()
+  const load = jest.fn()
+  const tree = (result: DependencyEvaluationResult) => (
+    <PolicyDependencyTreeView
+      items={[policy('a', result), policy('b', 'unmet'), policy('c'), policy('d')]}
+      onLoadChildren={load}
+    />
+  )
+  const { rerender } = render(tree('unmet'))
+  await user.tab()
+  const showAll = screen.getByRole('button', { name: 'Show all (2)' })
+  expect(showAll).toHaveFocus()
+  rerender(tree('met'))
+  expect(showAll).toHaveFocus()
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'b' })).toHaveFocus()
+  rerender(tree('unmet'))
+  await user.keyboard('{ArrowUp}')
+  expect(screen.getByRole('button', { name: 'a' })).toHaveFocus()
+  rerender(tree('met'))
+  expect(screen.getByRole('button', { name: 'b' })).toHaveFocus()
+  await user.keyboard('{ArrowDown}')
+  expect(screen.getByRole('button', { name: '3 met dependencies' })).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('button', { name: 'a' })).toBeVisible()
+})
+
 it('progressively delegates lazy branches and stops scheduling when Show less is activated', async () => {
   const user = userEvent.setup()
   const load = jest.fn()
