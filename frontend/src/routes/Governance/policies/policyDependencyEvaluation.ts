@@ -25,6 +25,8 @@ export interface DependencyResourceLocation {
   hubClusterName: string
   resourceClusterName: string
   resourceNamespace: string
+  /** Namespace where the policy framework stores policy resources, separate from the open template scope. */
+  policyFrameworkNamespace?: string
 }
 
 export interface NormalizedDependencyReference {
@@ -33,6 +35,11 @@ export interface NormalizedDependencyReference {
   kind: string
   name: string
   declaredNamespace?: string
+  /** Source Policy namespace used to resolve namespace-omitted dependencies declared by this Policy. */
+  sourcePolicyNamespace?: string
+  /** Policy whose dependency declaration produced this reference, used to preserve its breadcrumb. */
+  ownerPolicyNamespace?: string
+  ownerPolicyName?: string
   required: PolicyDependency['compliance']
   sources: DependencySource[]
   lookup: {
@@ -43,12 +50,22 @@ export interface NormalizedDependencyReference {
   }
 }
 
+export interface PolicyTemplateDependencyGroup {
+  id: string
+  template: PolicyTemplateIdentity
+  references: NormalizedDependencyReference[]
+}
+
+export interface PolicyDependencyBranches {
+  policyWide: NormalizedDependencyReference[]
+  templates: PolicyTemplateDependencyGroup[]
+}
+
 export interface DependencyEvaluation {
   reference: NormalizedDependencyReference
   observed?: string
   result: DependencyEvaluationResult
   severity?: string
-  href?: string
 }
 
 function groupAndVersion(apiVersion: string): { group: string; version: string } {
@@ -64,44 +81,102 @@ function isCurrentTemplate(template: PolicyTemplateIdentity, candidate: PolicyTe
   )
 }
 
-function normalizeReference(
-  dependency: PolicyDependency,
-  source: DependencySource,
-  sourcePolicyNamespace: string,
-  location: DependencyResourceLocation
-): NormalizedDependencyReference {
-  const { group } = groupAndVersion(dependency.apiVersion)
-  const declaredNamespace = dependency.namespace
-  let lookup: NormalizedDependencyReference['lookup']
+function isPolicyDependency(dependency: PolicyDependency): boolean {
+  return (
+    dependency.kind === 'Policy' &&
+    dependency.apiVersion === POLICY_API_VERSION &&
+    groupAndVersion(dependency.apiVersion).group === POLICY_API_GROUP
+  )
+}
 
-  if (group === POLICY_API_GROUP && dependency.kind === 'Policy' && dependency.apiVersion === POLICY_API_VERSION) {
-    const name = dependency.name.includes('.')
-      ? dependency.name
-      : `${declaredNamespace || sourcePolicyNamespace}.${dependency.name}`
-    lookup = {
+function getPolicyNamespaceFromName(name: string): string | undefined {
+  const separator = name.indexOf('.')
+  return separator < 0 ? undefined : name.slice(0, separator)
+}
+
+function getOwnerPolicyName(policy: Policy, sourcePolicyNamespace: string): string | undefined {
+  const name = policy.metadata.name
+  if (!name) return undefined
+
+  const namespacePrefix = `${sourcePolicyNamespace}.`
+  return name.startsWith(namespacePrefix) ? name.slice(namespacePrefix.length) : name
+}
+
+function getPolicyDependencyName(
+  name: string,
+  declaredNamespace: string | undefined,
+  namespaceInName: string | undefined,
+  policyNamespace: string,
+  isReplica: boolean
+): string {
+  if (declaredNamespace) {
+    const isCanonicalReplicaName = isReplica && name.startsWith(`${declaredNamespace}.`)
+    if (isCanonicalReplicaName) return name
+    return `${declaredNamespace}.${name}`
+  }
+
+  if (namespaceInName) return name
+  return `${policyNamespace}.${name}`
+}
+
+function getPolicyDependencyLookup(
+  dependency: PolicyDependency,
+  sourcePolicyNamespace: string,
+  location: DependencyResourceLocation,
+  isReplica: boolean
+): { lookup: NormalizedDependencyReference['lookup']; sourcePolicyNamespace: string } | undefined {
+  if (!isPolicyDependency(dependency)) return undefined
+
+  const declaredNamespace = dependency.namespace
+  const namespaceInName = getPolicyNamespaceFromName(dependency.name)
+  const policyNamespace = declaredNamespace ?? namespaceInName ?? sourcePolicyNamespace
+  const name = getPolicyDependencyName(dependency.name, declaredNamespace, namespaceInName, policyNamespace, isReplica)
+
+  return {
+    sourcePolicyNamespace: policyNamespace,
+    lookup: {
       type: 'policy',
       clusterName: location.hubClusterName,
       namespace: location.managedClusterName,
       name,
-    }
-  } else if (
-    group === POLICY_API_GROUP &&
-    TEMPLATE_DEPENDENCY_VERSIONS.get(dependency.kind) === dependency.apiVersion.slice(POLICY_API_GROUP.length + 1)
-  ) {
-    lookup = {
-      type: 'resource',
-      clusterName: location.resourceClusterName,
-      namespace: location.resourceNamespace,
-      name: dependency.name,
-    }
-  } else {
-    lookup = {
-      type: 'unsupported',
+    },
+  }
+}
+
+function getTemplateDependencyLookup(
+  dependency: PolicyDependency,
+  location: DependencyResourceLocation
+): NormalizedDependencyReference['lookup'] | undefined {
+  const { group, version } = groupAndVersion(dependency.apiVersion)
+  const supportedVersion = TEMPLATE_DEPENDENCY_VERSIONS.get(dependency.kind)
+  if (group !== POLICY_API_GROUP || supportedVersion !== version) return undefined
+
+  return {
+    type: 'resource',
+    clusterName: location.resourceClusterName,
+    namespace: location.policyFrameworkNamespace ?? location.resourceNamespace,
+    name: dependency.name,
+  }
+}
+
+function normalizeReference(
+  dependency: PolicyDependency,
+  source: DependencySource,
+  sourcePolicyNamespace: string,
+  ownerPolicyName: string | undefined,
+  location: DependencyResourceLocation,
+  isReplica: boolean
+): NormalizedDependencyReference {
+  const declaredNamespace = dependency.namespace
+  const policyLookup = getPolicyDependencyLookup(dependency, sourcePolicyNamespace, location, isReplica)
+  const templateLookup = getTemplateDependencyLookup(dependency, location)
+  const lookup = policyLookup?.lookup ??
+    templateLookup ?? {
+      type: 'unsupported' as const,
       clusterName: '',
       namespace: '',
       name: dependency.name,
     }
-  }
 
   const id = JSON.stringify([
     dependency.apiVersion,
@@ -120,8 +195,39 @@ function normalizeReference(
     declaredNamespace,
     required: dependency.compliance,
     sources: [source],
+    sourcePolicyNamespace: policyLookup?.sourcePolicyNamespace,
+    ownerPolicyNamespace: sourcePolicyNamespace,
+    ownerPolicyName,
     lookup,
   }
+}
+
+function normalizeDependencyList(
+  dependencies: PolicyDependency[],
+  source: DependencySource,
+  sourcePolicyNamespace: string,
+  ownerPolicyName: string | undefined,
+  location: DependencyResourceLocation,
+  isReplica: boolean
+): NormalizedDependencyReference[] {
+  const references = new Map<string, NormalizedDependencyReference>()
+  for (const dependency of dependencies) {
+    const reference = normalizeReference(
+      dependency,
+      source,
+      sourcePolicyNamespace,
+      ownerPolicyName,
+      location,
+      isReplica
+    )
+    const existing = references.get(reference.id)
+    if (existing) {
+      if (!existing.sources.includes(source)) existing.sources.push(source)
+    } else {
+      references.set(reference.id, reference)
+    }
+  }
+  return [...references.values()]
 }
 
 /**
@@ -132,7 +238,8 @@ export function normalizePolicyTemplateDependencies(
   policy: Policy,
   sourcePolicyNamespace: string,
   template: PolicyTemplateIdentity,
-  location: DependencyResourceLocation
+  location: DependencyResourceLocation,
+  isReplica = false
 ): NormalizedDependencyReference[] | undefined {
   const matchingTemplates = (policy.spec['policy-templates'] ?? []).filter((candidate) => {
     const definition = candidate.objectDefinition
@@ -149,8 +256,8 @@ export function normalizePolicyTemplateDependencies(
   })
 
   if (matchingTemplates.length !== 1) return undefined
+  const ownerPolicyName = getOwnerPolicyName(policy, sourcePolicyNamespace)
 
-  const references = new Map<string, NormalizedDependencyReference>()
   const declarations: Array<{ dependency: PolicyDependency; source: DependencySource }> = [
     ...(policy.spec.dependencies ?? []).map((dependency) => ({ dependency, source: 'root' as const })),
     ...(matchingTemplates[0].extraDependencies ?? []).map((dependency) => ({
@@ -159,8 +266,16 @@ export function normalizePolicyTemplateDependencies(
     })),
   ]
 
+  const references = new Map<string, NormalizedDependencyReference>()
   for (const { dependency, source } of declarations) {
-    const reference = normalizeReference(dependency, source, sourcePolicyNamespace, location)
+    const reference = normalizeReference(
+      dependency,
+      source,
+      sourcePolicyNamespace,
+      ownerPolicyName,
+      location,
+      isReplica
+    )
     const existing = references.get(reference.id)
     if (existing) {
       if (!existing.sources.includes(source)) existing.sources.push(source)
@@ -168,8 +283,56 @@ export function normalizePolicyTemplateDependencies(
       references.set(reference.id, reference)
     }
   }
-
   return [...references.values()]
+}
+
+/**
+ * Returns policy-wide dependencies and template-scoped extras separately so traversal does not
+ * imply that one template's extraDependencies apply to every template in the Policy.
+ */
+export function normalizePolicyDependencyBranches(
+  policy: Policy,
+  sourcePolicyNamespace: string,
+  location: DependencyResourceLocation,
+  isReplica = false
+): PolicyDependencyBranches {
+  const ownerPolicyName = getOwnerPolicyName(policy, sourcePolicyNamespace)
+  const policyWide = normalizeDependencyList(
+    policy.spec.dependencies ?? [],
+    'root',
+    sourcePolicyNamespace,
+    ownerPolicyName,
+    location,
+    isReplica
+  )
+  const templates = (policy.spec['policy-templates'] ?? []).flatMap((candidate, index) => {
+    const definition = candidate.objectDefinition
+    const dependencies = candidate.extraDependencies ?? []
+    if (!definition?.apiVersion || !definition.kind || !definition.metadata?.name || dependencies.length === 0)
+      return []
+
+    const template = {
+      apiVersion: definition.apiVersion,
+      kind: definition.kind,
+      name: definition.metadata.name,
+    }
+    return [
+      {
+        id: JSON.stringify([template.apiVersion, template.kind, template.name, index]),
+        template,
+        references: normalizeDependencyList(
+          dependencies,
+          'template',
+          sourcePolicyNamespace,
+          ownerPolicyName,
+          location,
+          isReplica
+        ),
+      },
+    ]
+  })
+
+  return { policyWide, templates }
 }
 
 export function evaluateDependency(

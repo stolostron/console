@@ -27,25 +27,26 @@ function createBatchRequests() {
   return { started, complete, request, getMaxActive: () => maxActive }
 }
 
-test('reuses Search results when watch updates replace references without changing query or availability', () => {
+test('reuses completed Search results across status-only Policy updates', () => {
   const queries: SearchInput[] = [{ limit: 1 }]
-  const equivalentQueries: SearchInput[] = [{ limit: 1 }]
+  // A Policy status update rebuilds the plan and query objects, but does not change query identity.
+  const queriesAfterStatusUpdate: SearchInput[] = [{ limit: 1 }]
   const previousAvailability = new Set(['east'])
-  const equivalentAvailability = new Set(['east'])
+  const availabilityAfterStatusUpdate = new Set(['east'])
   const results = [[{ cluster: 'east', compliant: 'Compliant' }]]
   const snapshot: SearchSnapshot = {
     ...getSearchSnapshotKeys(queries, previousAvailability),
     results,
   }
 
-  expect(getCurrentSearchResults(snapshot, getSearchSnapshotKeys(equivalentQueries, equivalentAvailability))).toBe(
-    results
-  )
   expect(
-    getCurrentSearchResults(snapshot, getSearchSnapshotKeys([{ limit: 2 }], equivalentAvailability))
+    getCurrentSearchResults(snapshot, getSearchSnapshotKeys(queriesAfterStatusUpdate, availabilityAfterStatusUpdate))
+  ).toBe(results)
+  expect(
+    getCurrentSearchResults(snapshot, getSearchSnapshotKeys([{ limit: 2 }], availabilityAfterStatusUpdate))
   ).toBeUndefined()
   expect(
-    getCurrentSearchResults(snapshot, getSearchSnapshotKeys(equivalentQueries, new Set(['east', 'west'])))
+    getCurrentSearchResults(snapshot, getSearchSnapshotKeys(queriesAfterStatusUpdate, new Set(['east', 'west'])))
   ).toBeUndefined()
 })
 

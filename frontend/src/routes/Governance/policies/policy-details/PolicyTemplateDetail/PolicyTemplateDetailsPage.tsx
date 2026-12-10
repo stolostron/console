@@ -11,6 +11,10 @@ import { TemplateDetailTitle } from '../../../components/TemplateDetailTitle'
 
 export type TemplateDetailsContext = {
   clusterName: string
+  templateClusterName?: string
+  templateNamespace?: string
+  policyFrameworkNamespace?: string
+  hasParentPolicy?: boolean
   template: any
   templateLoading: boolean
   handleAuditViolation: (n: number) => void
@@ -96,6 +100,7 @@ export function PolicyTemplateDetailsPage() {
 
   let templateClusterName = clusterName
   let templateNamespace = clusterName
+  let policyFrameworkNamespace = clusterName
 
   // Determine if the policy framework is deployed in hosted mode. If so, the policy template needs to be retrieved
   // from the hosting cluster instead of the managed cluster.
@@ -109,6 +114,7 @@ export function PolicyTemplateDetailsPage() {
       templateClusterName = addon.metadata.annotations['addon.open-cluster-management.io/hosting-cluster-name']
       // open-cluster-management-agent-addon is the default namespace but it shouldn't be used for hosted mode.
       templateNamespace = addon.spec.installNamespace ?? 'open-cluster-management-agent-addon'
+      policyFrameworkNamespace = templateNamespace
     }
   }
 
@@ -185,10 +191,23 @@ export function PolicyTemplateDetailsPage() {
     () => ({
       template,
       clusterName,
+      templateClusterName,
+      templateNamespace,
+      policyFrameworkNamespace,
+      hasParentPolicy: Boolean(hasParentPolicy),
       templateLoading,
       handleAuditViolation,
     }),
-    [template, clusterName, templateLoading, handleAuditViolation]
+    [
+      template,
+      clusterName,
+      templateClusterName,
+      templateNamespace,
+      policyFrameworkNamespace,
+      hasParentPolicy,
+      templateLoading,
+      handleAuditViolation,
+    ]
   )
 
   return (

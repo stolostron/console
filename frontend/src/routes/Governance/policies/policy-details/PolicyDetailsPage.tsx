@@ -13,6 +13,7 @@ import { useAddRemediationPolicies } from '../../common/useCustom'
 import { getPolicyDetailSourceLabel, getPolicySource } from '../../common/util'
 import { PolicyActionDropdown } from '../../components/PolicyActionDropdown'
 import { PolicyTableItem } from '../Policies'
+import { addPolicyBreadcrumbParent, getPolicyBreadcrumbParent } from '../policyDetailsBreadcrumb'
 
 export type PolicyDetailsContext = {
   policy: Policy
@@ -32,14 +33,25 @@ export function PolicyDetailsPage() {
   const params = useParams()
   const policyNamespace = params.namespace ?? ''
   const policyName = params.name ?? ''
+  const breadcrumbParent = getPolicyBreadcrumbParent(location.search)
+  const showBreadcrumbParent =
+    breadcrumbParent && (breadcrumbParent.namespace !== policyNamespace || breadcrumbParent.name !== policyName)
+      ? breadcrumbParent
+      : undefined
 
   const isResultsTab = location.pathname.endsWith('/results')
 
-  const detailsUrl = generatePath(NavigationPath.policyDetails, { namespace: policyNamespace, name: policyName })
-  const resultsUrl = generatePath(NavigationPath.policyDetailsResults, {
-    namespace: policyNamespace,
-    name: policyName,
-  })
+  const detailsUrl = addPolicyBreadcrumbParent(
+    generatePath(NavigationPath.policyDetails, { namespace: policyNamespace, name: policyName }),
+    showBreadcrumbParent
+  )
+  const resultsUrl = addPolicyBreadcrumbParent(
+    generatePath(NavigationPath.policyDetailsResults, {
+      namespace: policyNamespace,
+      name: policyName,
+    }),
+    showBreadcrumbParent
+  )
 
   const selectedPolicy: Policy = useMemo(() => {
     const idx =
@@ -84,6 +96,17 @@ export function PolicyDetailsPage() {
           title={policyName ?? 'Policy details'}
           breadcrumb={[
             { text: t('Policies'), to: NavigationPath.policies },
+            ...(showBreadcrumbParent
+              ? [
+                  {
+                    text: showBreadcrumbParent.name,
+                    to: generatePath(NavigationPath.policyDetails, {
+                      namespace: showBreadcrumbParent.namespace,
+                      name: showBreadcrumbParent.name,
+                    }),
+                  },
+                ]
+              : []),
             { text: policyName ?? t('Policy details'), to: '' },
           ]}
           popoverAutoWidth={false}

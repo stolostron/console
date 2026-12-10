@@ -48,6 +48,7 @@ test('renders a per-cluster dependency summary as a template link when available
   const link = screen.getByRole('link', { name: 'View dependencies for dependent on east: 1 not met, 1 met' })
   expect(link).toHaveAttribute('href', '/template-details')
   expect(link).toHaveTextContent('1 not met, 1 met')
+  expect(link.closest('.pf-v6-l-flex')).toHaveClass('pf-m-nowrap')
 })
 
 test('keeps pointer hover on the icon and shows its explanation when the link receives focus', async () => {
