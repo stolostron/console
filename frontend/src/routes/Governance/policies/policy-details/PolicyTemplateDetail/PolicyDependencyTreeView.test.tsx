@@ -173,12 +173,20 @@ it('keeps keyboard focus in the tree when the focused dependency moves into a co
   expect(screen.getByRole('button', { name: 'a' })).toBeVisible()
 })
 
-it('moves focus into the tree when a status update removes the focused Show all button', async () => {
+it('moves focus to an enabled row when a status update removes the focused Show all button', async () => {
   const user = userEvent.setup()
   const load = jest.fn()
   const tree = (result: DependencyEvaluationResult) => (
     <PolicyDependencyTreeView
-      items={[{ ...policy('parent', result), children: [policy('child')] }]}
+      items={[
+        {
+          id: 'root',
+          name: 'root',
+          isDisabled: true,
+          defaultExpanded: true,
+          children: [{ ...policy('parent', result), children: [policy('child')] }],
+        },
+      ]}
       onLoadChildren={load}
     />
   )

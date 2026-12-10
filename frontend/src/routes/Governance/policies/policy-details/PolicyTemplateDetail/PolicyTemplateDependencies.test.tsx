@@ -1,6 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { policiesState } from '~/atoms'
 import { StateProvider } from '~/lib/state-provider'
@@ -88,6 +89,21 @@ const propagatedPolicy: Policy = {
       },
     ],
   },
+}
+
+function policyDependency(name: string) {
+  return { apiVersion: POLICY_API_VERSION, kind: 'Policy', name, compliance: 'Compliant' as const }
+}
+
+function rootWithDependencies(names: string[]): Policy {
+  return {
+    ...propagatedPolicy,
+    spec: {
+      ...propagatedPolicy.spec,
+      dependencies: names.map(policyDependency),
+      'policy-templates': [{ objectDefinition: propagatedPolicy.spec['policy-templates']![0].objectDefinition }],
+    },
+  }
 }
 
 function renderDependencies(
@@ -181,16 +197,15 @@ describe('PolicyTemplateDependencies', () => {
     expect(screen.queryByText('Kind: Policy')).not.toBeInTheDocument()
     expect(screen.queryByText('Required: Compliant')).not.toBeInTheDocument()
     expect(screen.queryByText('Observed: Compliant')).not.toBeInTheDocument()
-    const rootItem = screen.getByText(CURRENT_TEMPLATE).closest('[role="treeitem"]') as HTMLElement
-    expect(within(rootItem).getAllByText('CP')[0]).toBeInTheDocument()
-    const rootBadge = within(rootItem).getAllByText('CP')[0]
+    const rootButton = screen.getByRole('button', { name: `ConfigurationPolicy ${CURRENT_TEMPLATE}` })
+    const rootBadge = within(rootButton).getByRole('img', { name: 'ConfigurationPolicy' })
+    expect(rootBadge).toHaveTextContent('CP')
     fireEvent.mouseEnter(rootBadge)
     expect(await screen.findByRole('tooltip')).toHaveTextContent('ConfigurationPolicy')
     fireEvent.mouseLeave(rootBadge)
     const policyTreeItem = policyLink.closest('[role="treeitem"]') as HTMLElement
-    expect(within(policyTreeItem).getByText('P')).toBeInTheDocument()
-
-    const policyBadge = within(policyTreeItem).getByText('P')
+    const policyBadge = within(policyTreeItem).getByRole('img', { name: 'Policy' })
+    expect(policyBadge).toHaveTextContent('P')
     fireEvent.mouseEnter(policyBadge)
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Policy')
     fireEvent.mouseLeave(policyBadge)
@@ -261,6 +276,7 @@ describe('PolicyTemplateDependencies', () => {
   })
 
   it('prioritizes problems and compiles met dependencies into a collapsed group at scale', async () => {
+    const user = userEvent.setup()
     const problemNames = ['problem-z', 'problem-b', 'problem-a']
     const metNames = ['met-e', 'met-c', 'met-a', 'met-d', 'met-b']
     const dependencies = [...problemNames, ...metNames].map((name) => ({
@@ -311,13 +327,24 @@ describe('PolicyTemplateDependencies', () => {
     ).toEqual(['problem-a', 'problem-b', 'problem-z'])
     expect(screen.queryByRole('link', { name: 'met-a' })).not.toBeInTheDocument()
     const showAll = screen.getByRole('button', { name: 'Show all (5)' })
-    fireEvent.click(showAll)
+    await user.tab()
+    expect(showAll).toHaveFocus()
+    await user.tab()
+    for (const name of ['problem-a', 'problem-b']) {
+      await user.keyboard('{ArrowDown}')
+      expect(within(tree).getByRole('button', { name: new RegExp(name) })).toHaveFocus()
+      expect(within(tree).getByRole('link', { name })).toHaveAttribute(
+        'href',
+        `/multicloud/governance/policies/details/policy-namespace/${name}?parentPolicyNamespace=policy-namespace&parentPolicyName=source-policy`
+      )
+    }
+    await user.click(showAll)
     expect(await screen.findByRole('link', { name: 'met-a' })).toBeInTheDocument()
-    expect(within(tree).getAllByRole('link')).toHaveLength(8)
-    expect(screen.getByRole('button', { name: 'Show fewer' })).toBeInTheDocument()
+    expect(within(screen.getByRole('tree')).getAllByRole('link')).toHaveLength(8)
+    expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument()
   })
 
-  it('sorts a healthy dependency list alphabetically without grouping it', async () => {
+  it('shows the first three healthy dependencies alphabetically and reveals the rest on request', async () => {
     const dependencies = ['policy-z', 'policy-b', 'policy-a', 'policy-c'].map((name) => ({
       apiVersion: POLICY_API_VERSION,
       kind: 'Policy',
@@ -355,16 +382,125 @@ describe('PolicyTemplateDependencies', () => {
 
     await screen.findByRole('link', { name: 'policy-a' })
     const tree = screen.getByRole('tree', { name: 'Policy template dependencies' })
-    await waitFor(() => expect(within(tree).getAllByRole('link')).toHaveLength(4))
+    await waitFor(() => expect(within(tree).getAllByRole('link')).toHaveLength(3))
     expect(
       within(tree)
         .getAllByRole('link')
         .map((link) => link.textContent)
-    ).toEqual(['policy-a', 'policy-b', 'policy-c', 'policy-z'])
-    expect(screen.queryByRole('button', { name: /Show all/ })).not.toBeInTheDocument()
+    ).toEqual(['policy-a', 'policy-b', 'policy-c'])
+    fireEvent.click(screen.getByRole('button', { name: 'Show all (1)' }))
+    expect(await screen.findByRole('link', { name: 'policy-z' })).toBeVisible()
+  })
+
+  it('uses the traversal reader to reveal an indirect prerequisite behind a healthy branch', async () => {
+    const user = userEvent.setup()
+    let setPolicies!: (policies: Policy[]) => void
+    const root = rootWithDependencies(['a', 'b', 'c', 'z'])
+    const reader = jest.mocked(resourceRequest.getResource).mockImplementation((request) => {
+      const metadata = request.metadata
+      const resource = {
+        apiVersion: POLICY_API_VERSION,
+        kind: 'Policy',
+        metadata,
+        spec: {
+          disabled: false,
+          'policy-templates': [],
+          dependencies: metadata?.name === 'policy-namespace.z' ? [policyDependency('child')] : [],
+        },
+        status: { compliant: 'Compliant' },
+      }
+      return { promise: Promise.resolve(resource), abort: jest.fn() }
+    })
+    renderDependencies({}, (update) => (setPolicies = update), root)
+    const toggle = await screen.findByRole('button', { name: 'Show all (1)' })
+    expect(reader).toHaveBeenCalledTimes(4)
+    await user.click(toggle)
+    expect(await screen.findByRole('link', { name: 'child' })).toBeVisible()
+    expect(reader).toHaveBeenCalledTimes(5)
+    act(() => setPolicies([{ ...root, spec: { ...root.spec, dependencies: [...root.spec.dependencies!].reverse() } }]))
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveFocus()
+    expect(screen.getByRole('link', { name: 'child' })).toBeVisible()
+    expect(reader).toHaveBeenCalledTimes(5)
+    await user.click(screen.getByRole('button', { name: 'Show less' }))
+    await user.click(screen.getByRole('button', { name: 'Show all (1)' }))
+    expect(screen.getByRole('link', { name: 'child' })).toBeVisible()
+    expect(reader).toHaveBeenCalledTimes(5)
+  })
+
+  it('keeps Show all within the shared read limit and stops at a cycle on each path', async () => {
+    const user = userEvent.setup()
+    const names = ['a', 'b', 'c', 'd', 'e', 'f']
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let active = 0
+    let peak = 0
+    const reader = jest.mocked(resourceRequest.getResource).mockImplementation(({ metadata }) => {
+      active++
+      peak = Math.max(peak, active)
+      const promise = gate.then(() => {
+        active--
+        return {
+          apiVersion: POLICY_API_VERSION,
+          kind: 'Policy',
+          metadata,
+          spec: { disabled: false, dependencies: [policyDependency('shared')], 'policy-templates': [] },
+          status: { compliant: 'Compliant' },
+        }
+      })
+      return { promise, abort: jest.fn() }
+    })
+    renderDependencies({}, undefined, rootWithDependencies(names))
+    await user.click(await screen.findByRole('button', { name: 'Show all (3)' }))
+    expect(reader).toHaveBeenCalledTimes(4)
+    await act(async () => release())
+    await waitFor(() => expect(screen.getAllByText('Cycle detected')).toHaveLength(names.length))
+    expect(peak).toBe(4)
+    expect(reader).toHaveBeenCalledTimes(names.length + 1)
+    expect(reader.mock.calls.filter(([request]) => request.metadata?.name === 'policy-namespace.shared')).toHaveLength(
+      1
+    )
+  })
+
+  it.each([
+    [resourceRequest.ResourceErrorCode.Forbidden, 'Unknown'],
+    [resourceRequest.ResourceErrorCode.NotFound, 'Missing'],
+  ] as const)('rechecks a policy removed from the watch and classifies %i as %s', async (code, expected) => {
+    const user = userEvent.setup()
+    const root = rootWithDependencies(['a', 'b', 'c', 'd'])
+    const watched: Policy = {
+      ...rootWithDependencies(['child']),
+      metadata: { name: 'policy-namespace.a', namespace: CLUSTER },
+      status: { compliant: 'Compliant' },
+    }
+    let setPolicies!: (policies: Policy[]) => void
+    let removed = false
+    const reader = jest.mocked(resourceRequest.getResource).mockImplementation(({ metadata }) => {
+      const isWatched = metadata?.name === watched.metadata.name
+      const resource = isWatched ? watched : { ...rootWithDependencies([]), metadata, status: watched.status }
+      const promise =
+        isWatched && removed ? Promise.reject(new resourceRequest.ResourceError(code)) : Promise.resolve(resource)
+      return { promise, abort: jest.fn() }
+    })
+    renderDependencies({}, (update) => (setPolicies = update), root, [root, watched])
+    await user.click(await screen.findByRole('button', { name: 'Show all (1)' }))
+    expect(await screen.findByRole('link', { name: 'child' })).toBeVisible()
+    const reads = reader.mock.calls.length
+    removed = true
+    act(() => setPolicies([root]))
+    expect(await screen.findByText(expected)).toBeVisible()
+    await waitFor(() =>
+      expect(screen.queryAllByRole('button', { name: 'Retry' })).toHaveLength(expected === 'Unknown' ? 1 : 0)
+    )
+    expect(screen.queryByRole('link', { name: 'a' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'child' })).toBeNull()
+    expect(reader).toHaveBeenCalledTimes(reads + 1)
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveFocus()
   })
 
   it('shows confirmed Policy 404s as missing and forbidden or unclassified reads as unknown without links', async () => {
+    let setPolicies!: (policies: Policy[]) => void
     jest.mocked(resourceRequest.getResource).mockImplementation(() => ({
       promise: Promise.reject(new resourceRequest.ResourceError(resourceRequest.ResourceErrorCode.NotFound)),
       abort: jest.fn(),
@@ -374,7 +510,7 @@ describe('PolicyTemplateDependencies', () => {
       errorKind: 'forbidden',
     })
 
-    renderDependencies()
+    renderDependencies({}, (update) => (setPolicies = update))
 
     await waitFor(() => {
       expect(screen.getAllByText('Missing').length).toBeGreaterThan(0)
@@ -382,6 +518,27 @@ describe('PolicyTemplateDependencies', () => {
     })
     expect(screen.queryByRole('link', { name: 'leaf-policy' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'hosted-config-policy' })).not.toBeInTheDocument()
+
+    // The previously missing Policy can appear in the watch with a blocker of its own.
+    act(() =>
+      setPolicies([
+        propagatedPolicy,
+        {
+          ...propagatedPolicy,
+          metadata: { name: 'cross-namespace.leaf-policy', namespace: CLUSTER },
+          spec: {
+            disabled: false,
+            dependencies: [
+              { apiVersion: POLICY_API_VERSION, kind: 'Policy', name: 'new-blocker', compliance: 'Compliant' },
+            ],
+            'policy-templates': [],
+          },
+          status: { compliant: 'NonCompliant' },
+        },
+      ])
+    )
+    expect(await screen.findByRole('link', { name: 'leaf-policy' })).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Policy new-blocker' })).toBeVisible()
   })
 
   it('uses the policy framework namespace when the open template is cluster-scoped', async () => {
@@ -582,8 +739,9 @@ describe('PolicyTemplateDependencies', () => {
     expect(screen.queryByText('template-two-extra')).not.toBeInTheDocument()
   })
 
-  it('preserves cached reads and expanded descendants across status-only Policy updates', async () => {
+  it('preserves expansion on status updates and discards stale reads when nested declarations change', async () => {
     let replacePolicies: ((policies: Policy[]) => void) | undefined
+    let finishOldRead!: () => void
     const leafPolicyReplica: Policy = {
       apiVersion: POLICY_API_VERSION,
       kind: 'Policy',
@@ -628,6 +786,14 @@ describe('PolicyTemplateDependencies', () => {
         },
         status: { compliant: isLeafPolicy ? 'NonCompliant' : 'Compliant' },
       }
+      if (resource.metadata.name === 'cross-namespace.slow-child') {
+        return {
+          promise: new Promise<IResource>((resolve) => {
+            finishOldRead = () => resolve(policyResource)
+          }),
+          abort: jest.fn(),
+        }
+      }
       return { promise: Promise.resolve(policyResource), abort: jest.fn() }
     })
     jest.mocked(fleetRequest.fleetResourceRequest).mockImplementation(async (_method, _cluster, resource) => ({
@@ -666,6 +832,27 @@ describe('PolicyTemplateDependencies', () => {
     expect(leafTreeItem.querySelector('[data-testid="dependency-status-pill"]')).toHaveAccessibleName('Compliant')
     expect(leafTreeItem).toHaveClass('pf-m-expanded')
     expect(resourceRequest.getResource).toHaveBeenCalledTimes(callsBeforeStatusUpdate)
+
+    function replaceChild(name: string) {
+      replacePolicies?.([
+        propagatedPolicy,
+        {
+          ...leafPolicyReplica,
+          spec: {
+            ...leafPolicyReplica.spec,
+            dependencies: [{ ...leafPolicyReplica.spec.dependencies![0], name }],
+          },
+        },
+      ])
+    }
+    act(() => replaceChild('slow-child'))
+    await waitFor(() => expect(finishOldRead).toBeDefined())
+    act(() => replaceChild('new-child'))
+    expect(await screen.findByRole('link', { name: 'new-child' })).toBeVisible()
+    await act(async () => finishOldRead())
+    expect(screen.getByRole('link', { name: 'new-child' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'slow-child' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'shared-child' })).toBeNull()
   })
 
   it('waits for the initial Policy read before expanding a watched dependency', async () => {

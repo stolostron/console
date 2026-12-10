@@ -26,7 +26,7 @@ class DependencyTreeBody extends Component<TreeBodyProps> {
   componentDidUpdate(_previousProps: TreeBodyProps, _previousState: unknown, focused: HTMLElement | null) {
     // PatternFly sets the first tab stop on mount. A regroup can remove that row while focus is elsewhere.
     const tree = document.getElementById(this.props.id)
-    let entry = tree?.querySelector<HTMLButtonElement>('button[tabindex="0"]:not([inert] *)')
+    let entry = tree?.querySelector<HTMLButtonElement>('button[tabindex="0"]:not(:disabled):not([inert] *)')
     if (!entry) {
       entry = tree?.querySelector<HTMLButtonElement>('button:not(:disabled):not([inert] *)')
       if (entry) entry.tabIndex = 0
@@ -54,7 +54,7 @@ export function PolicyDependencyTreeView({
   const [compactExpansion, setCompactExpansion] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [fullOverrides, setFullOverrides] = useState<ReadonlyMap<string, boolean>>(new Map())
   const overrides = showAll ? fullOverrides : compactExpansion
-  const requested = useRef<string | undefined>(undefined)
+  const requested = useRef<object | string | undefined>(undefined)
   const plan = useMemo(
     () =>
       presentPolicyDependencyTree(
@@ -76,9 +76,9 @@ export function PolicyDependencyTreeView({
   // Advance one branch after traversal publishes the preceding branch's result. All reads,
   // caching, terminal states and per-branch concurrency remain the responsibility of traversal.
   useEffect(() => {
-    if (requested.current && plan.loadStates.has(requested.current)) return
-    requested.current = plan.nextLoad
-    if (plan.nextLoad) onLoadChildren(plan.nextLoad)
+    if (requested.current !== undefined && plan.pendingLoads.has(requested.current)) return
+    requested.current = plan.nextLoad?.key
+    if (plan.nextLoad) onLoadChildren(plan.nextLoad.id)
   }, [plan, onLoadChildren])
 
   function setExpanded(id: string | undefined, expanded: boolean) {

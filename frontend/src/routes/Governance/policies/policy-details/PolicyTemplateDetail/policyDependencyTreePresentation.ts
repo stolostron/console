@@ -9,6 +9,8 @@ export interface PolicyDependencyItem extends TreeViewDataItem {
   children?: PolicyDependencyItem[]
   dependency?: { name: string; result?: DependencyEvaluationResult }
   loadState?: 'unloaded' | 'loading'
+  /** Identifies this branch's current read even when its declarations change at the same path. */
+  loadKey?: object
 }
 
 const INITIAL_LIMIT = 3
@@ -66,17 +68,18 @@ export function presentPolicyDependencyTree(
   loadingLabel: string
 ) {
   const expansion = showAll ? overrides : getCompactExpansion(items, overrides)
-  const loadStates = new Map<string, PolicyDependencyItem['loadState']>()
-  let nextLoad: string | undefined
+  const pendingLoads = new Set<object | string>()
+  let nextLoad: { id: string; key: object | string } | undefined
   let hiddenCount = 0
   let hasCollapsedBranch = false
 
   function row(item: PolicyDependencyItem, visible: boolean): TreeViewDataItem {
-    if (item.loadState) loadStates.set(item.id, item.loadState)
+    const key = item.loadKey ?? item.id
+    if (item.loadState) pendingLoads.add(key)
     if (!item.children?.length && !item.loadState) return item
     const expanded = expansion.get(item.id) ?? showAll
     if (visible && !expanded) hasCollapsedBranch = true
-    if (visible && expanded && item.loadState === 'unloaded') nextLoad ??= item.id
+    if (visible && expanded && item.loadState === 'unloaded') nextLoad ??= { id: item.id, key }
     const children = item.children?.length
       ? siblings(item.children, item.id, visible && expanded)
       : [{ id: item.id + ':loading', name: loadingLabel }]
@@ -110,5 +113,5 @@ export function presentPolicyDependencyTree(
   }
 
   const data = siblings(items, '', true)
-  return { data, expansion, hiddenCount, hasCollapsedBranch, loadStates, nextLoad }
+  return { data, expansion, hiddenCount, hasCollapsedBranch, pendingLoads, nextLoad }
 }
