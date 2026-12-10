@@ -548,14 +548,14 @@ export function PolicyTemplateDependencies() {
         { apiVersion: apiGroup ? `${apiGroup}/${apiVersion}` : apiVersion, kind, name: templateName },
         location,
         true
-      ),
+      )?.sort(byReferenceId),
     [propagatedPolicy, policyNamespace, apiGroup, apiVersion, kind, templateName, location]
   )
   const propagatedPolicyRef = useRef(propagatedPolicy)
   propagatedPolicyRef.current = propagatedPolicy
   const referencesRef = useRef(references)
   referencesRef.current = references
-  const referencesSignature = JSON.stringify(references?.slice().sort(byReferenceId) ?? null)
+  const referencesSignature = JSON.stringify(references ?? null)
 
   const requestCachedResource = useCallback(
     async (reference: NormalizedDependencyReference, cache = cacheRef.current) => {

@@ -396,6 +396,12 @@ describe('PolicyTemplateDependencies', () => {
     const user = userEvent.setup()
     let setPolicies!: (policies: Policy[]) => void
     const root = rootWithDependencies(['a', 'b', 'c', 'z'])
+    const reorderedRoot = rootWithDependencies(['z', 'c', 'b', 'a'])
+    const watched: Policy = {
+      ...rootWithDependencies([]),
+      metadata: { name: 'policy-namespace.a', namespace: CLUSTER },
+      status: { compliant: 'Compliant' },
+    }
     const reader = jest.mocked(resourceRequest.getResource).mockImplementation((request) => {
       const metadata = request.metadata
       const resource = {
@@ -411,13 +417,13 @@ describe('PolicyTemplateDependencies', () => {
       }
       return { promise: Promise.resolve(resource), abort: jest.fn() }
     })
-    renderDependencies({}, (update) => (setPolicies = update), root)
+    renderDependencies({}, (update) => (setPolicies = update), root, [root, watched])
     const toggle = await screen.findByRole('button', { name: 'Show all (1)' })
     expect(reader).toHaveBeenCalledTimes(4)
     await user.click(toggle)
     expect(await screen.findByRole('link', { name: 'child' })).toBeVisible()
     expect(reader).toHaveBeenCalledTimes(5)
-    act(() => setPolicies([{ ...root, spec: { ...root.spec, dependencies: [...root.spec.dependencies!].reverse() } }]))
+    act(() => setPolicies([reorderedRoot, watched]))
     expect(screen.getByRole('button', { name: 'Show less' })).toHaveFocus()
     expect(screen.getByRole('link', { name: 'child' })).toBeVisible()
     expect(reader).toHaveBeenCalledTimes(5)
@@ -425,6 +431,15 @@ describe('PolicyTemplateDependencies', () => {
     await user.click(screen.getByRole('button', { name: 'Show all (1)' }))
     expect(screen.getByRole('link', { name: 'child' })).toBeVisible()
     expect(reader).toHaveBeenCalledTimes(5)
+
+    await user.click(screen.getByRole('button', { name: 'Policy z' }))
+    expect(screen.queryByRole('link', { name: 'child' })).toBeNull()
+    // Removing a watched sibling rebuilds the root from the reordered declarations.
+    act(() => setPolicies([reorderedRoot]))
+    const branch = (await screen.findByRole('link', { name: 'z' })).closest('[role="treeitem"]')
+    expect(branch).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('link', { name: 'child' })).toBeNull()
+    expect(reader).toHaveBeenCalledTimes(6)
   })
 
   it('keeps Show all within the shared read limit and stops at a cycle on each path', async () => {
