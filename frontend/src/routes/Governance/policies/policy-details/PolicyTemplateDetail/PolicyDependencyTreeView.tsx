@@ -13,11 +13,14 @@ interface PolicyDependencyTreeViewProps {
 
 type TreeBodyProps = { id: string; children: ReactNode }
 
-/** Capture focus before React moves a dependency into or out of a group. */
+/** Restore focus when an update regroups a row or removes the tree's header toggle. */
 class DependencyTreeBody extends Component<TreeBodyProps> {
   getSnapshotBeforeUpdate() {
     const focused = document.activeElement
-    return focused instanceof HTMLElement && document.getElementById(this.props.id)?.contains(focused) ? focused : null
+    if (!(focused instanceof HTMLElement)) return null
+    const { id } = this.props
+    const controlsTree = focused.getAttribute('aria-controls') === id
+    return controlsTree || document.getElementById(id)?.contains(focused) ? focused : null
   }
 
   componentDidUpdate(_previousProps: TreeBodyProps, _previousState: unknown, focused: HTMLElement | null) {

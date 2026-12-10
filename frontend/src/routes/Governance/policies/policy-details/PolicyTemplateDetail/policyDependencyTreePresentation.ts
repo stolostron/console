@@ -14,7 +14,7 @@ export interface PolicyDependencyItem extends TreeViewDataItem {
 const INITIAL_LIMIT = 3
 const priority: Record<DependencyEvaluationResult, number> = { unmet: 0, missing: 1, unknown: 2, met: 3 }
 
-function partitionSiblings(items: PolicyDependencyItem[]) {
+function partitionSiblings(items: PolicyDependencyItem[], showAll = false) {
   const rows = items.flatMap((item) => (item.dependency ? [{ item, ...item.dependency }] : []))
   rows.sort((left, right) => {
     const leftPriority = left.result === undefined ? 4 : priority[left.result]
@@ -23,8 +23,8 @@ function partitionSiblings(items: PolicyDependencyItem[]) {
   })
 
   let visibleCount = rows.length
-  if (rows.length > INITIAL_LIMIT && rows.every((row) => row.result !== undefined)) {
-    const problemCount = rows.filter((row) => row.result !== 'met').length
+  if (!showAll && rows.length > INITIAL_LIMIT) {
+    const problemCount = rows.filter((row) => row.result !== undefined && row.result !== 'met').length
     visibleCount = Math.min(problemCount || rows.length, INITIAL_LIMIT)
   }
   const rest = rows.slice(visibleCount)
@@ -85,7 +85,6 @@ export function presentPolicyDependencyTree(
 
   function groupRows(kind: GroupKind, group: PolicyDependencyItem[], parentId: string, visible: boolean) {
     if (!group.length) return []
-    if (showAll) return group.map((item) => row(item, visible))
 
     const id = parentId + ':group:' + kind
     const expanded = expansion.get(id) ?? false
@@ -101,7 +100,7 @@ export function presentPolicyDependencyTree(
   }
 
   function siblings(nodes: PolicyDependencyItem[], parentId: string, visible: boolean): TreeViewDataItem[] {
-    const { visible: first, more, met, other } = partitionSiblings(nodes)
+    const { visible: first, more, met, other } = partitionSiblings(nodes, showAll)
     return [
       ...first.map((item) => row(item, visible)),
       ...groupRows('more', more, parentId, visible),

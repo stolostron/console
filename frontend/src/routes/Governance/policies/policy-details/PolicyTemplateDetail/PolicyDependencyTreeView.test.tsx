@@ -63,7 +63,8 @@ it('prioritizes evaluated blockers even with two siblings and preserves stable b
   expect(branch).toHaveAttribute('aria-expanded', 'true')
 })
 
-it('defaults to three problems and keeps missing and unknown distinct from met and pending reads', () => {
+it('defaults to three problems and keeps missing and unknown distinct from met and pending reads', async () => {
+  const user = userEvent.setup()
   const load = jest.fn()
   const rows = [
     policy('unknown', 'unknown'),
@@ -82,7 +83,28 @@ it('defaults to three problems and keeps missing and unknown distinct from met a
       onLoadChildren={load}
     />
   )
+  expect(labels()).toEqual(['a', 'm', 'z', '3 more dependencies', '1 met dependency'])
+  await user.click(screen.getByRole('button', { name: 'Show all (4)' }))
   expect(labels()).toEqual(['a', 'm', 'z', 'missing', 'unknown', 'healthy', 'reading'])
+})
+
+it('keeps a large tree compact while evaluations arrive', () => {
+  const load = jest.fn()
+  const unevaluated = (name: string): PolicyDependencyItem => ({ id: name, name, dependency: { name } })
+  const items = Array.from({ length: 120 }, (_, index) => unevaluated('policy-' + String(index).padStart(3, '0')))
+  const { rerender } = render(<PolicyDependencyTreeView items={items} onLoadChildren={load} />)
+  const firstThree = ['policy-000', 'policy-001', 'policy-002']
+  expect(labels()).toEqual([...firstThree, '117 more dependencies'])
+
+  const evaluated = items.slice(0, -1).map((item, index) => policy(item.id, index < 3 ? 'unmet' : 'met'))
+  rerender(<PolicyDependencyTreeView items={[...evaluated, unevaluated('policy-119')]} onLoadChildren={load} />)
+  expect(labels()).toEqual([...firstThree, '1 more dependency', '116 met dependencies'])
+  expect(screen.getByRole('button', { name: 'Show all (117)' })).toBeVisible()
+
+  rerender(<PolicyDependencyTreeView items={[...evaluated, policy('policy-119')]} onLoadChildren={load} />)
+  expect(labels()).toEqual([...firstThree, '117 met dependencies'])
+  expect(screen.getByRole('button', { name: 'Show all (117)' })).toBeVisible()
+  expect(load).not.toHaveBeenCalled()
 })
 
 it('keeps an open branch loadable when its status changes and honors a subsequent manual collapse', async () => {
@@ -149,6 +171,25 @@ it('keeps keyboard focus in the tree when the focused dependency moves into a co
   expect(screen.getByRole('button', { name: '3 met dependencies' })).toHaveFocus()
   await user.keyboard('{Enter}')
   expect(screen.getByRole('button', { name: 'a' })).toBeVisible()
+})
+
+it('moves focus into the tree when a status update removes the focused Show all button', async () => {
+  const user = userEvent.setup()
+  const load = jest.fn()
+  const tree = (result: DependencyEvaluationResult) => (
+    <PolicyDependencyTreeView
+      items={[{ ...policy('parent', result), children: [policy('child')] }]}
+      onLoadChildren={load}
+    />
+  )
+  const { rerender } = render(tree('met'))
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'Show all' })).toHaveFocus()
+  rerender(tree('unmet'))
+  expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'parent' })).toHaveFocus()
+  await user.keyboard('{ArrowDown}')
+  expect(screen.getByRole('button', { name: 'child' })).toHaveFocus()
 })
 
 it('progressively delegates lazy branches and stops scheduling when Show less is activated', async () => {
