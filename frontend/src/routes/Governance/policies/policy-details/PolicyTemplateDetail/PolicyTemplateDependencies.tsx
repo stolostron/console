@@ -529,7 +529,7 @@ function syncWatchedPolicyResources(
 
     const resourceRead = { resource: watchedPolicy }
     const evaluation = evaluateResourceRead(node.reference, resourceRead).evaluation
-    const state = node.state === 'reading' || node.state === 'read-failed' ? 'ready' : node.state
+    const state = node.state === 'read-failed' ? 'ready' : node.state
     cache.set(key, Promise.resolve(resourceRead))
 
     if (

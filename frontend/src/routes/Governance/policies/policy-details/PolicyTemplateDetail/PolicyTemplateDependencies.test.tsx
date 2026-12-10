@@ -667,4 +667,71 @@ describe('PolicyTemplateDependencies', () => {
     expect(leafTreeItem).toHaveClass('pf-m-expanded')
     expect(resourceRequest.getResource).toHaveBeenCalledTimes(callsBeforeStatusUpdate)
   })
+
+  it('waits for the initial Policy read before expanding a watched dependency', async () => {
+    let resolveLeafPolicyRead!: (resource: IResource) => void
+    const pendingLeafPolicyRead = new Promise<IResource>((resolve) => {
+      resolveLeafPolicyRead = resolve
+    })
+    const leafPolicyReplica: Policy = {
+      apiVersion: POLICY_API_VERSION,
+      kind: 'Policy',
+      metadata: {
+        name: 'cross-namespace.leaf-policy',
+        namespace: CLUSTER,
+        labels: { 'policy.open-cluster-management.io/cluster-name': CLUSTER },
+      },
+      spec: {
+        disabled: false,
+        dependencies: [
+          {
+            apiVersion: POLICY_API_VERSION,
+            kind: 'Policy',
+            name: 'shared-child',
+            compliance: 'Compliant',
+          },
+        ],
+        'policy-templates': [],
+      },
+      status: { compliant: 'NonCompliant' },
+    }
+    const leafPolicyResource: IResource = {
+      ...leafPolicyReplica,
+      metadata: { ...leafPolicyReplica.metadata },
+    }
+    jest.mocked(resourceRequest.getResource).mockImplementation((resource: any) => {
+      if (resource.metadata.name === leafPolicyReplica.metadata.name) {
+        return { promise: pendingLeafPolicyRead, abort: jest.fn() }
+      }
+      return {
+        promise: Promise.resolve({
+          apiVersion: POLICY_API_VERSION,
+          kind: 'Policy',
+          metadata: resource.metadata,
+          spec: { disabled: false, dependencies: [], 'policy-templates': [] },
+          status: { compliant: 'Compliant' },
+        }),
+        abort: jest.fn(),
+      }
+    })
+
+    renderDependencies({}, undefined, propagatedPolicy, [propagatedPolicy, leafPolicyReplica])
+
+    const leafLink = await screen.findByRole('link', { name: 'leaf-policy' })
+    const leafTreeItem = leafLink.closest('[role="treeitem"]') as HTMLElement
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(leafTreeItem.querySelector('.pf-v6-c-tree-view__node-toggle')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'shared-child' })).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveLeafPolicyRead(leafPolicyResource)
+      await pendingLeafPolicyRead
+    })
+
+    expect(await screen.findByRole('link', { name: 'shared-child' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'leaf-policy' }).closest('[role="treeitem"]')).toHaveClass('pf-m-expanded')
+  })
 })
