@@ -93,7 +93,8 @@ const propagatedPolicy: Policy = {
 function renderDependencies(
   contextOverrides: Partial<TemplateDetailsContext> = {},
   onSetPolicies?: (setPolicies: (policies: Policy[]) => void) => void,
-  policy: Policy = propagatedPolicy
+  policy: Policy = propagatedPolicy,
+  initialPolicies: Policy[] = [policy]
 ) {
   const context: TemplateDetailsContext = {
     clusterName: CLUSTER,
@@ -110,7 +111,7 @@ function renderDependencies(
   return render(
     <StateProvider
       initializeStore={(store) => {
-        store.set(policiesState, [policy])
+        store.set(policiesState, initialPolicies)
         onSetPolicies?.((policies) => store.set(policiesState, policies))
       }}
     >
@@ -197,6 +198,12 @@ describe('PolicyTemplateDependencies', () => {
     fireEvent.mouseEnter(statusPill)
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Expects Compliant')
     fireEvent.mouseLeave(statusPill)
+    fireEvent.focus(statusPill)
+    const expectedStatusTooltip = await screen.findByRole('tooltip')
+    expect(statusPill).toHaveAccessibleName('Compliant')
+    expect(statusPill).toHaveAttribute('aria-describedby', expectedStatusTooltip.id)
+    expect(expectedStatusTooltip).toHaveTextContent('Expects Compliant')
+    fireEvent.blur(statusPill)
     const hostedTreeItem = screen
       .getByRole('link', { name: 'hosted-config-policy' })
       .closest('[role="treeitem"]') as HTMLElement
@@ -577,6 +584,28 @@ describe('PolicyTemplateDependencies', () => {
 
   it('preserves cached reads and expanded descendants across status-only Policy updates', async () => {
     let replacePolicies: ((policies: Policy[]) => void) | undefined
+    const leafPolicyReplica: Policy = {
+      apiVersion: POLICY_API_VERSION,
+      kind: 'Policy',
+      metadata: {
+        name: 'cross-namespace.leaf-policy',
+        namespace: CLUSTER,
+        labels: { 'policy.open-cluster-management.io/cluster-name': CLUSTER },
+      },
+      spec: {
+        disabled: false,
+        dependencies: [
+          {
+            apiVersion: POLICY_API_VERSION,
+            kind: 'Policy',
+            name: 'shared-child',
+            compliance: 'Compliant',
+          },
+        ],
+        'policy-templates': [],
+      },
+      status: { compliant: 'NonCompliant' },
+    }
     jest.mocked(resourceRequest.getResource).mockImplementation((resource: any) => {
       const isLeafPolicy = resource.metadata.name === 'cross-namespace.leaf-policy'
       const policyResource = {
@@ -608,22 +637,34 @@ describe('PolicyTemplateDependencies', () => {
       status: { compliant: 'Compliant' },
     }))
 
-    renderDependencies({}, (setPolicies) => {
-      replacePolicies = setPolicies
-    })
+    renderDependencies(
+      {},
+      (setPolicies) => {
+        replacePolicies = setPolicies
+      },
+      propagatedPolicy,
+      [propagatedPolicy, leafPolicyReplica]
+    )
 
     const leafLink = await screen.findByRole('link', { name: 'leaf-policy' })
-    const leafTreeItem = leafLink.closest('[role="treeitem"]') as HTMLElement
+    let leafTreeItem = leafLink.closest('[role="treeitem"]') as HTMLElement
     expect(await screen.findByRole('link', { name: 'shared-child' })).toBeInTheDocument()
     expect(leafTreeItem).toHaveClass('pf-m-expanded')
+    expect(within(leafTreeItem).getByRole('group', { name: 'NonCompliant' })).toBeInTheDocument()
     const callsBeforeStatusUpdate = jest.mocked(resourceRequest.getResource).mock.calls.length
     expect(callsBeforeStatusUpdate).toBeGreaterThan(0)
 
     act(() => {
-      replacePolicies?.([{ ...propagatedPolicy, status: { compliant: 'NonCompliant' } }])
+      replacePolicies?.([
+        { ...propagatedPolicy, status: { compliant: 'NonCompliant' } },
+        { ...leafPolicyReplica, status: { compliant: 'Compliant' } },
+      ])
     })
 
     expect(screen.getByRole('link', { name: 'shared-child' })).toBeInTheDocument()
+    leafTreeItem = screen.getByRole('link', { name: 'leaf-policy' }).closest('[role="treeitem"]') as HTMLElement
+    expect(leafTreeItem.querySelector('[data-testid="dependency-status-pill"]')).toHaveAccessibleName('Compliant')
+    expect(leafTreeItem).toHaveClass('pf-m-expanded')
     expect(resourceRequest.getResource).toHaveBeenCalledTimes(callsBeforeStatusUpdate)
   })
 })

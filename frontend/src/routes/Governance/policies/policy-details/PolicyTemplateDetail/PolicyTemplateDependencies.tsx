@@ -504,6 +504,53 @@ function makeDependencyNode(
   }
 }
 
+function syncWatchedPolicyResources(
+  nodes: TreeNode[],
+  watchedPolicies: Map<string, Policy>,
+  cache: DependencyReadCache
+): TreeNode[] {
+  let changed = false
+  const synchronizedNodes = nodes.map((node) => {
+    const children = syncWatchedPolicyResources(node.children as TreeNode[], watchedPolicies, cache)
+    const childrenChanged = children !== node.children
+    if (node.type !== 'dependency') {
+      if (!childrenChanged) return node
+      changed = true
+      return { ...node, children }
+    }
+
+    const key = dependencyResourceKey(node.reference)
+    const watchedPolicy = watchedPolicies.get(key)
+    if (!watchedPolicy) {
+      if (!childrenChanged) return node
+      changed = true
+      return { ...node, children }
+    }
+
+    const resourceRead = { resource: watchedPolicy }
+    const evaluation = evaluateResourceRead(node.reference, resourceRead).evaluation
+    const state = node.state === 'reading' || node.state === 'read-failed' ? 'ready' : node.state
+    cache.set(key, Promise.resolve(resourceRead))
+
+    if (
+      !childrenChanged &&
+      node.resource === watchedPolicy &&
+      node.evaluation?.observed === evaluation.observed &&
+      node.evaluation?.result === evaluation.result &&
+      node.evaluation?.severity === evaluation.severity &&
+      node.state === state &&
+      node.errorKind === undefined
+    ) {
+      return node
+    }
+
+    changed = true
+    return { ...node, state, resource: watchedPolicy, evaluation, errorKind: undefined, children }
+  })
+
+  return changed ? synchronizedNodes : nodes
+}
+
 function findTreeNode(nodes: TreeNode[], id: string): TreeNode | undefined {
   for (const node of nodes) {
     if (node.id === id) return node
@@ -567,6 +614,16 @@ export function PolicyTemplateDependencies() {
     }),
     [clusterName, templateClusterName, templateNamespace, policyFrameworkNamespace]
   )
+  const watchedPolicies = useMemo(() => {
+    const policiesByResourceKey = new Map<string, Policy>()
+    policies.forEach((policy: Policy) => {
+      if (!policy.metadata.name || policy.metadata.namespace !== location.managedClusterName) return
+      policiesByResourceKey.set(policyDependencyResourceKey(policy.metadata.name, location), policy)
+    })
+    return policiesByResourceKey
+  }, [policies, location])
+  const watchedPoliciesRef = useRef(watchedPolicies)
+  watchedPoliciesRef.current = watchedPolicies
 
   const references = useMemo(
     () =>
@@ -640,21 +697,26 @@ export function PolicyTemplateDependencies() {
       requestAndEvaluateDependency(reference, requestCache, requestCachedResource)
     ).then((results) => {
       if (generationRef.current !== generation) return
-      setTreeNodes((current) =>
-        updateTreeNode(current, 'policy-root', (node) => {
+      setTreeNodes((current) => {
+        const updatedTree = updateTreeNode(current, 'policy-root', (node) => {
           if (node.type !== 'root') return node
           return {
             ...node,
             children: makeDependencyNodes(currentReferences, results, 'policy-root', [sourcePolicyKey]),
           }
         })
-      )
+        return syncWatchedPolicyResources(updatedTree, watchedPoliciesRef.current, requestCache)
+      })
     })
 
     return () => {
       generationRef.current += 1
     }
   }, [referencesSignature, policyNamespace, policyName, kind, templateName, location, requestCachedResource])
+
+  useEffect(() => {
+    setTreeNodes((current) => syncWatchedPolicyResources(current, watchedPolicies, cacheRef.current))
+  }, [treeNodes, watchedPolicies])
 
   const readBatch = useCallback(
     async (referencesToRead: NormalizedDependencyReference[], ancestors: string[], parentId: string) => {
@@ -992,7 +1054,8 @@ export function PolicyTemplateDependencies() {
       displayName: string,
       dependencyHref: string | undefined,
       expectedTooltip: string | undefined,
-      statusPill: React.ReactNode
+      statusPill: React.ReactNode,
+      observed: string
     ): React.ReactNode {
       return (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -1002,8 +1065,11 @@ export function PolicyTemplateDependencies() {
             </Link>
           )}
           {expectedTooltip ? (
-            <Tooltip content={expectedTooltip} trigger="mouseenter">
-              <span data-testid="dependency-status-pill">{statusPill}</span>
+            <Tooltip content={expectedTooltip} trigger="mouseenter focus">
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The status tooltip is keyboard-accessible on focus. */}
+              <span role="group" tabIndex={0} aria-label={observed} data-testid="dependency-status-pill">
+                {statusPill}
+              </span>
             </Tooltip>
           ) : (
             statusPill
@@ -1048,7 +1114,8 @@ export function PolicyTemplateDependencies() {
           displayName,
           dependencyHref,
           getExpectedTooltip(expected, node.evaluation),
-          statusPill
+          statusPill,
+          observed
         ),
       }
     }
