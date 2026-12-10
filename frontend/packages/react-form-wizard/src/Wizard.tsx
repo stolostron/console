@@ -393,30 +393,34 @@ function MyFooter(props: WizardFooterProps) {
         <WizardFooterWrapper>
           <ActionList>
             <ActionListGroup>
-              <Button
-                onClick={onSubmitClick}
-                isDisabled={
-                  ((wizardHasValidationError || editorValidationStatus !== EditorValidationStatus.success) &&
-                    showWizardValidation) ||
-                  submitting ||
-                  isLoading
-                }
-                isLoading={submitting || isLoading}
-                type="submit"
-              >
-                {!submitButtonText && (submitting ? submittingText : submitText)}
-                {submitting ? submittingButtonText : submitButtonText}
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  void (async () => {
-                    await onBack()
-                  })()
-                }}
-              >
-                {backButtonText}
-              </Button>
+              <ActionListItem>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    void (async () => {
+                      await onBack()
+                    })()
+                  }}
+                >
+                  {backButtonText}
+                </Button>
+              </ActionListItem>
+              <ActionListItem>
+                <Button
+                  onClick={onSubmitClick}
+                  isDisabled={
+                    ((wizardHasValidationError || editorValidationStatus !== EditorValidationStatus.success) &&
+                      showWizardValidation) ||
+                    submitting ||
+                    isLoading
+                  }
+                  isLoading={submitting || isLoading}
+                  type="submit"
+                >
+                  {!submitButtonText && (submitting ? submittingText : submitText)}
+                  {submitting ? submittingButtonText : submitButtonText}
+                </Button>
+              </ActionListItem>
             </ActionListGroup>
             <ActionListGroup>
               <Button variant="link" onClick={onClose}>
