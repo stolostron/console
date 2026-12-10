@@ -2,14 +2,14 @@
 
 import { Icon, PageSection, Title } from '@patternfly/react-core'
 import { CheckCircleIcon, ExclamationCircleIcon, ExclamationTriangleIcon } from '@patternfly/react-icons'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from '../../../../../lib/acm-i18next'
 import { Policy, PolicyStatusDetails } from '../../../../../resources'
 import { useSharedValue, useSharedAtoms } from '../../../../../shared-atoms'
 import { AcmAlert, AcmEmptyState, AcmTable, AcmTableStateProvider, compareStrings } from '../../../../../ui-components'
 import { getISOStringTimestamp } from '../../../../../resources/utils'
 import AcmTimestamp from '../../../../../lib/AcmTimestamp'
-import { useParams } from 'react-router'
+import { useLocation, useParams } from 'react-router'
 import { useTemplateDetailsContext } from './PolicyTemplateDetailsPage'
 import type { FleetResourceRequestError } from '~/resources/utils/fleet-resource-request'
 import {
@@ -23,8 +23,7 @@ interface HistoryTableData {
   index: number
 }
 
-function isExpectedMissingTemplate(error: FleetResourceRequestError, templateName: string, latestMessage = '') {
-  if (!latestMessage.startsWith('Pending;') || !isDependencyFailureMessage(latestMessage)) return false
+function isMissingTemplate(error: FleetResourceRequestError, templateName: string) {
   if (error.errorKind) return error.errorKind === 'not-found'
   // ManagedClusterView can report the missing resource only in its condition message.
   return (
@@ -36,6 +35,7 @@ function isExpectedMissingTemplate(error: FleetResourceRequestError, templateNam
 export function PolicyDetailsHistory() {
   const { t } = useTranslation()
   const { policiesState } = useSharedAtoms()
+  const { pathname } = useLocation()
   const urlParams = useParams()
   const policyName = urlParams.name ?? ''
   const policyNamespace = urlParams.namespace ?? ''
@@ -43,7 +43,7 @@ export function PolicyDetailsHistory() {
   const templateName = urlParams.templateName ?? ''
 
   const policies = useSharedValue(policiesState)
-  const { template, templateError } = useTemplateDetailsContext()
+  const { template, templateError, templateLoading, retryTemplate } = useTemplateDetailsContext()
 
   const statusItems: HistoryTableData[] = useMemo(() => {
     let policyResponse
@@ -85,6 +85,23 @@ export function PolicyDetailsHistory() {
 
     return statuses
   }, [policyName, policyNamespace, clusterName, templateName, policies, template])
+
+  const latestEvent = getLatestPolicyEvent(statusItems)
+  const dependencyBlocked =
+    !!latestEvent?.message.startsWith('Pending;') && isDependencyFailureMessage(latestEvent.message)
+  const missing = !!templateError && isMissingTemplate(templateError, templateName)
+  const blockedAt = useRef<{ pathname: string; event: HistoryTableData } | undefined>(undefined)
+  useEffect(() => {
+    if (dependencyBlocked && latestEvent) {
+      blockedAt.current = { pathname, event: latestEvent }
+      return
+    }
+    // A recovery can arrive before the first template lookup returns.
+    if (templateLoading || !latestEvent || blockedAt.current?.pathname !== pathname) return
+    if (getLatestPolicyEvent([latestEvent, blockedAt.current.event]) !== latestEvent) return
+    blockedAt.current = undefined
+    if (missing) retryTemplate?.()
+  }, [dependencyBlocked, latestEvent, pathname, templateLoading, missing, retryTemplate])
 
   const columns = useMemo(
     () => [
@@ -184,10 +201,9 @@ export function PolicyDetailsHistory() {
 
   return (
     <PageSection hasBodyWrapper={false}>
-      {templateError &&
-        !isExpectedMissingTemplate(templateError, templateName, getLatestPolicyEvent(statusItems)?.message) && (
-          <AcmAlert variant="danger" title={templateError.errorMessage} isInline noClose />
-        )}
+      {templateError && !templateLoading && !(missing && dependencyBlocked) && (
+        <AcmAlert variant="danger" title={templateError.errorMessage} isInline noClose />
+      )}
       {(statusItems.length > 0 || !templateError) && (
         <>
           <Title headingLevel="h3">{clusterName}</Title>
