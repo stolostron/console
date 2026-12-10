@@ -663,6 +663,11 @@ export function AcmDataFormWizard(props: {
           <ActionList>
             <ActionListGroup>
               <ActionListItem>
+                <Button variant="secondary" onClick={goToPrevStep} isDisabled={isSubmitting || props.isDisabled}>
+                  {formData.backLabel}
+                </Button>
+              </ActionListItem>
+              <ActionListItem>
                 <Button
                   onClick={() => {
                     if (!formHasErrors(t, formData)) {
@@ -685,11 +690,6 @@ export function AcmDataFormWizard(props: {
                   isLoading={isSubmitting}
                 >
                   {submitText}
-                </Button>
-              </ActionListItem>
-              <ActionListItem>
-                <Button variant="secondary" onClick={goToPrevStep} isDisabled={isSubmitting || props.isDisabled}>
-                  {formData.backLabel}
                 </Button>
               </ActionListItem>
             </ActionListGroup>
