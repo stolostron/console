@@ -1,19 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import { css } from '@emotion/css'
-import {
-  Button,
-  Card,
-  CardBody,
-  CardTitle,
-  Icon,
-  Label,
-  PageSection,
-  Spinner,
-  Tooltip,
-  TreeView,
-  type TreeViewDataItem,
-} from '@patternfly/react-core'
+import { Button, Card, CardBody, CardTitle, Icon, Label, PageSection, Spinner, Tooltip } from '@patternfly/react-core'
 import {
   CheckCircleIcon,
   ExclamationCircleIcon,
@@ -51,13 +39,13 @@ import {
   mapWithConcurrency,
   policyDependencyResourceKey,
 } from '../../policyDependencyTree'
+import { PolicyDependencyTreeView } from './PolicyDependencyTreeView'
+import type { PolicyDependencyItem } from './policyDependencyTreePresentation'
 import { useTemplateDetailsContext } from './PolicyTemplateDetailsPage'
 
 const HUB_CLUSTER_NAME = 'local-cluster'
 const CLUSTER_LABEL = 'policy.open-cluster-management.io/cluster-name'
 const MAX_CONCURRENT_READS = 4
-const MAX_DEFAULT_EXPANDED_PROBLEM_POLICIES = 3
-const VISIBLE_PROBLEM_DEPENDENCY_LIMIT = 3
 const dependencyTreeClass = css({
   '& .pf-v6-c-tree-view__node': { flex: '0 1 auto', paddingInlineEnd: 0 },
   '& .pf-v6-c-tree-view__action': { marginInlineStart: '0.5rem', marginInlineEnd: 0 },
@@ -70,13 +58,6 @@ const dependencyTreeClass = css({
     '--pf-v6-c-tree-view__node-toggle-icon--Rotate': '90deg',
   },
 })
-const dependencyCardTitleClass = css({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  width: '100%',
-})
-
 interface DependencyResourceRead {
   resource?: IResource
   errorKind?: DependencyReadErrorKind
@@ -127,20 +108,10 @@ interface TemplateGroupTreeNode {
 interface MessageTreeNode {
   type: 'message'
   id: string
-  message: 'expand' | 'loading' | 'empty' | 'cycle'
   children: TreeNode[]
 }
 
 type TreeNode = RootTreeNode | DependencyTreeNode | TemplateGroupTreeNode | MessageTreeNode
-
-interface DependencySummaryTreeNode {
-  type: 'summary'
-  id: string
-  summaryType: 'met' | 'additional'
-  children: DependencyTreeNode[]
-}
-
-type DisplayTreeNode = TreeNode | DependencySummaryTreeNode
 
 function getErrorKind(error: unknown): DependencyReadErrorKind {
   if (error && typeof error === 'object' && 'code' in error) {
@@ -156,9 +127,11 @@ function getKindAbbreviation(kind: string): string {
 }
 
 function renderKindBadge(kind: string) {
+  const color = kind === 'Policy' ? 'purple' : 'blue'
   return (
     <Tooltip content={kind} trigger="mouseenter">
       <span
+        role="img"
         aria-label={kind}
         style={{
           display: 'inline-flex',
@@ -168,8 +141,8 @@ function renderKindBadge(kind: string) {
           height: '1.5rem',
           padding: '0 0.25rem',
           borderRadius: '999px',
-          backgroundColor: kind === 'Policy' ? '#8b72d1' : '#3285f6',
-          color: 'white',
+          backgroundColor: `var(--pf-t--global--color--nonstatus--${color}--default)`,
+          color: `var(--pf-t--global--text--color--nonstatus--on-${color}--default)`,
           fontSize: '0.75rem',
           fontWeight: 600,
           lineHeight: 1,
@@ -327,22 +300,6 @@ async function requestAndEvaluateDependency(
   return evaluateResourceRead(reference, resourceRead)
 }
 
-function dependencyName(node: DependencyTreeNode): string {
-  return getDependencyDisplayName(node.reference)
-}
-
-function compareDependencyNames(left: DependencyTreeNode, right: DependencyTreeNode): number {
-  return dependencyName(left).localeCompare(dependencyName(right))
-}
-
-function compareProblemDependencies(left: DependencyTreeNode, right: DependencyTreeNode): number {
-  const priority: Record<DependencyEvaluation['result'], number> = { unmet: 0, missing: 1, unknown: 2, met: 3 }
-  return (
-    priority[left.evaluation?.result ?? 'unknown'] - priority[right.evaluation?.result ?? 'unknown'] ||
-    compareDependencyNames(left, right)
-  )
-}
-
 function getDependencyNodeState(cycle: boolean, read?: EvaluatedDependencyRead): DependencyNodeState {
   if (cycle) return 'cycle'
   if (read?.resource?.kind === 'Policy') return 'ready'
@@ -385,101 +342,36 @@ function makePolicyDependencyChildren(
 
 function markDependencyNodeLoading(node: TreeNode): TreeNode {
   if (node.type !== 'dependency') return node
-  return { ...node, state: 'loading-children', children: [makeMessage(`${node.id}-loading`, 'loading')] }
+  return { ...node, state: 'loading-children' }
 }
 
 function markTemplateGroupLoading(node: TreeNode): TreeNode {
   if (node.type !== 'template-group') return node
-  return { ...node, state: 'loading', children: [makeMessage(`${node.id}-loading`, 'loading')] }
+  return { ...node, state: 'loading' }
 }
 
-function markDependencyNodeEmpty(node: TreeNode): TreeNode {
-  if (node.type !== 'dependency') return node
-  return { ...node, state: 'empty', children: [makeMessage(`${node.id}-empty`, 'empty')] }
+function markTreeNodeLoaded(node: TreeNode, requestedChildren: TreeNode[], children: TreeNode[]): TreeNode {
+  // A watch update may have replaced this branch while the read was in flight.
+  if (node.children !== requestedChildren || (node.type !== 'dependency' && node.type !== 'template-group')) return node
+  if (children.length) return { ...node, state: 'loaded', children }
+  return { ...node, state: 'empty', children: [{ type: 'message', id: `${node.id}-empty`, children: [] }] }
 }
 
-function markTreeNodeLoaded(node: TreeNode, parentId: string, children: TreeNode[]): TreeNode {
-  const loadedChildren = children.length ? children : [makeMessage(`${parentId}-empty`, 'empty')]
-  if (node.type === 'dependency') return { ...node, state: 'loaded', children: loadedChildren }
-  if (node.type === 'template-group') return { ...node, state: 'loaded', children: loadedChildren }
-  return node
+function byReferenceId(left: NormalizedDependencyReference, right: NormalizedDependencyReference) {
+  return left.id.localeCompare(right.id)
 }
 
-function getDependencyPresentation(
-  nodes: TreeNode[],
-  showAll: boolean
-): { nodes: DisplayTreeNode[]; hiddenCount: number } {
-  const dependencies = nodes.filter((node): node is DependencyTreeNode => node.type === 'dependency')
-  const otherNodes = nodes.filter((node) => node.type !== 'dependency')
-  if (dependencies.length === 0) return { nodes, hiddenCount: 0 }
-
-  const problems = dependencies.filter((node) => node.evaluation?.result !== 'met')
-  problems.sort(compareProblemDependencies)
-  const met = dependencies.filter((node) => node.evaluation?.result === 'met')
-  met.sort(compareDependencyNames)
-  const areEvaluationsReady = dependencies.every((node) => node.evaluation !== undefined)
-  const isAtScale = areEvaluationsReady && dependencies.length > VISIBLE_PROBLEM_DEPENDENCY_LIMIT && problems.length > 0
-  if (!isAtScale) {
-    const alphabetizedDependencies = [...dependencies]
-    alphabetizedDependencies.sort(compareDependencyNames)
-    return { nodes: [...alphabetizedDependencies, ...otherNodes], hiddenCount: 0 }
-  }
-
-  const visibleProblems = problems.slice(0, VISIBLE_PROBLEM_DEPENDENCY_LIMIT)
-  const additionalProblems = problems.slice(VISIBLE_PROBLEM_DEPENDENCY_LIMIT)
-  const hiddenCount = additionalProblems.length + met.length
-  if (showAll) {
-    return {
-      nodes: [...visibleProblems, ...additionalProblems, ...met, ...otherNodes],
-      hiddenCount,
-    }
-  }
-
-  const summaries: DependencySummaryTreeNode[] = []
-  if (additionalProblems.length > 0) {
-    summaries.push({
-      type: 'summary',
-      id: appendTreeNodeId(additionalProblems[0].id, 'additional-dependencies'),
-      summaryType: 'additional',
-      children: additionalProblems,
-    })
-  }
-  if (met.length > 0) {
-    summaries.push({
-      type: 'summary',
-      id: appendTreeNodeId(met[0].id, 'met-dependencies'),
-      summaryType: 'met',
-      children: met,
-    })
-  }
-  return { nodes: [...visibleProblems, ...summaries, ...otherNodes], hiddenCount }
-}
-
-function countCollapsedDependencies(nodes: TreeNode[]): number {
-  const { hiddenCount } = getDependencyPresentation(nodes, false)
-  return hiddenCount + nodes.reduce((total, node) => total + countCollapsedDependencies(node.children as TreeNode[]), 0)
-}
-
-function getVisibleDependencyNodes(nodes: TreeNode[]): DependencyTreeNode[] {
-  const { nodes: presentedNodes } = getDependencyPresentation(nodes, false)
-  return presentedNodes.flatMap((node) => {
-    if (node.type === 'summary') return []
-    if (node.type === 'dependency') return [node, ...getVisibleDependencyNodes(node.children)]
-    return getVisibleDependencyNodes(node.children as TreeNode[])
-  })
-}
-
-function policyHasDependencies(
+function getPolicyBranches(
   policy: Policy,
-  sourcePolicyNamespace: string,
+  reference: NormalizedDependencyReference,
+  policyNamespace: string,
   location: DependencyResourceLocation
-): boolean {
-  const branches = normalizePolicyDependencyBranches(policy, sourcePolicyNamespace, location, true)
-  return branches.policyWide.length > 0 || branches.templates.some((group) => group.references.length > 0)
-}
-
-function makeMessage(id: string, message: MessageTreeNode['message']): MessageTreeNode {
-  return { type: 'message', id, message, children: [] }
+) {
+  const namespace = reference.sourcePolicyNamespace ?? reference.declaredNamespace ?? policyNamespace
+  const branches = normalizePolicyDependencyBranches(policy, namespace, location, true)
+  branches.policyWide.sort(byReferenceId)
+  branches.templates.forEach((group) => group.references.sort(byReferenceId))
+  return branches
 }
 
 function makeDependencyNode(
@@ -504,14 +396,31 @@ function makeDependencyNode(
   }
 }
 
+function hasNewChildDeclarations(
+  node: DependencyTreeNode,
+  policy: Policy,
+  policyNamespace: string,
+  location: DependencyResourceLocation
+) {
+  if (node.state !== 'loaded' && node.state !== 'empty' && node.state !== 'loading-children') return false
+  const previous = node.resource as Policy | undefined
+  if (!previous?.spec || previous.spec === policy.spec) return false
+  return (
+    JSON.stringify(getPolicyBranches(previous, node.reference, policyNamespace, location)) !==
+    JSON.stringify(getPolicyBranches(policy, node.reference, policyNamespace, location))
+  )
+}
+
 function syncWatchedPolicyResources(
   nodes: TreeNode[],
   watchedPolicies: Map<string, Policy>,
-  cache: DependencyReadCache
+  cache: DependencyReadCache,
+  policyNamespace: string,
+  location: DependencyResourceLocation
 ): TreeNode[] {
   let changed = false
   const synchronizedNodes = nodes.map((node) => {
-    const children = syncWatchedPolicyResources(node.children as TreeNode[], watchedPolicies, cache)
+    const children = syncWatchedPolicyResources(node.children, watchedPolicies, cache, policyNamespace, location)
     const childrenChanged = children !== node.children
     if (node.type !== 'dependency') {
       if (!childrenChanged) return node
@@ -529,7 +438,9 @@ function syncWatchedPolicyResources(
 
     const resourceRead = { resource: watchedPolicy }
     const evaluation = evaluateResourceRead(node.reference, resourceRead).evaluation
-    const state = node.state === 'read-failed' ? 'ready' : node.state
+    const refreshChildren = hasNewChildDeclarations(node, watchedPolicy, policyNamespace, location)
+    // A watched Policy can appear after a 404 or a failed read. Pending first reads and cycles keep their state.
+    const state = refreshChildren || node.state === 'read-failed' || node.state === 'leaf' ? 'ready' : node.state
     cache.set(key, Promise.resolve(resourceRead))
 
     if (
@@ -545,7 +456,14 @@ function syncWatchedPolicyResources(
     }
 
     changed = true
-    return { ...node, state, resource: watchedPolicy, evaluation, errorKind: undefined, children }
+    return {
+      ...node,
+      state,
+      resource: watchedPolicy,
+      evaluation,
+      errorKind: undefined,
+      children: refreshChildren ? [] : children,
+    }
   })
 
   return changed ? synchronizedNodes : nodes
@@ -585,12 +503,9 @@ export function PolicyTemplateDependencies() {
     templateName = '',
   } = useParams()
   const [treeNodes, setTreeNodes] = useState<TreeNode[]>([])
-  const [showAllDependencies, setShowAllDependencies] = useState(false)
-  const [defaultExpandedNodeIds, setDefaultExpandedNodeIds] = useState<Set<string>>(new Set())
   const [loadedReferenceSignature, setLoadedReferenceSignature] = useState('')
   const cacheRef = useRef<Map<string, Promise<DependencyResourceRead>>>(new Map())
   const generationRef = useRef(0)
-  const defaultExpandedNodeIdsRef = useRef<Set<string>>(new Set())
   const requestLimiter = useMemo(() => createConcurrencyLimiter(MAX_CONCURRENT_READS), [])
 
   const propagatedPolicy = useMemo(
@@ -623,7 +538,6 @@ export function PolicyTemplateDependencies() {
     return policiesByResourceKey
   }, [policies, location])
   const watchedPoliciesRef = useRef(watchedPolicies)
-  watchedPoliciesRef.current = watchedPolicies
 
   const references = useMemo(
     () =>
@@ -634,7 +548,7 @@ export function PolicyTemplateDependencies() {
         { apiVersion: apiGroup ? `${apiGroup}/${apiVersion}` : apiVersion, kind, name: templateName },
         location,
         true
-      ),
+      )?.sort(byReferenceId),
     [propagatedPolicy, policyNamespace, apiGroup, apiVersion, kind, templateName, location]
   )
   const propagatedPolicyRef = useRef(propagatedPolicy)
@@ -653,27 +567,21 @@ export function PolicyTemplateDependencies() {
       }
 
       const result = await request
-      if (!result.resource) cache.delete(key)
+      if (!result.resource && cache.get(key) === request) cache.delete(key)
       return result
     },
     [requestLimiter]
   )
 
-  useEffect(() => {
+  const loadTree = useCallback(() => {
     const generation = ++generationRef.current
-    cacheRef.current = new Map()
-    setShowAllDependencies(false)
-    defaultExpandedNodeIdsRef.current = new Set()
-    setDefaultExpandedNodeIds(new Set())
     const currentPolicy = propagatedPolicyRef.current
     const currentReferences = referencesRef.current
 
     if (!currentPolicy || !currentReferences?.length) {
       setTreeNodes([])
       setLoadedReferenceSignature(referencesSignature)
-      return () => {
-        generationRef.current += 1
-      }
+      return
     }
 
     const sourcePolicyName = `${policyNamespace}.${policyName}`
@@ -705,31 +613,56 @@ export function PolicyTemplateDependencies() {
             children: makeDependencyNodes(currentReferences, results, 'policy-root', [sourcePolicyKey]),
           }
         })
-        return syncWatchedPolicyResources(updatedTree, watchedPoliciesRef.current, requestCache)
+        return syncWatchedPolicyResources(
+          updatedTree,
+          watchedPoliciesRef.current,
+          requestCache,
+          policyNamespace,
+          location
+        )
       })
     })
-
-    return () => {
-      generationRef.current += 1
-    }
   }, [referencesSignature, policyNamespace, policyName, kind, templateName, location, requestCachedResource])
 
   useEffect(() => {
-    setTreeNodes((current) => syncWatchedPolicyResources(current, watchedPolicies, cacheRef.current))
-  }, [treeNodes, watchedPolicies])
+    cacheRef.current = new Map()
+    loadTree()
+    return () => {
+      generationRef.current += 1
+    }
+  }, [loadTree])
+
+  useEffect(() => {
+    const previous = watchedPoliciesRef.current
+    watchedPoliciesRef.current = watchedPolicies
+    if (previous === watchedPolicies) return
+
+    // Leaving the watch alone cannot distinguish deletion from lost access. Recheck through the bounded reader.
+    let invalidated = false
+    for (const key of previous.keys()) {
+      if (!watchedPolicies.has(key) && cacheRef.current.delete(key)) invalidated = true
+    }
+    if (invalidated) loadTree()
+  }, [watchedPolicies, loadTree])
+
+  useEffect(() => {
+    setTreeNodes((current) =>
+      syncWatchedPolicyResources(current, watchedPolicies, cacheRef.current, policyNamespace, location)
+    )
+  }, [treeNodes, watchedPolicies, policyNamespace, location])
 
   const readBatch = useCallback(
-    async (referencesToRead: NormalizedDependencyReference[], ancestors: string[], parentId: string) => {
+    async (node: TemplateGroupTreeNode) => {
       const generation = generationRef.current
       const requestCache = cacheRef.current
-      const results = await mapWithConcurrency(referencesToRead, MAX_CONCURRENT_READS, (reference) =>
+      const results = await mapWithConcurrency(node.group.references, MAX_CONCURRENT_READS, (reference) =>
         requestAndEvaluateDependency(reference, requestCache, requestCachedResource)
       )
       if (generationRef.current !== generation) return
 
-      const children = makeDependencyNodes(referencesToRead, results, parentId, ancestors)
+      const children = makeDependencyNodes(node.group.references, results, node.id, node.ancestors)
       setTreeNodes((current) =>
-        updateTreeNode(current, parentId, (node) => markTreeNodeLoaded(node, parentId, children))
+        updateTreeNode(current, node.id, (candidate) => markTreeNodeLoaded(candidate, node.children, children))
       )
     },
     [requestCachedResource]
@@ -748,14 +681,9 @@ export function PolicyTemplateDependencies() {
       )
       if (generationRef.current !== generation) return
 
-      if (branches.policyWide.length === 0 && branches.templates.length === 0) {
-        setTreeNodes((current) => updateTreeNode(current, node.id, markDependencyNodeEmpty))
-        return
-      }
-
       const children = makePolicyDependencyChildren(branches, results, node.id, ancestors)
       setTreeNodes((current) =>
-        updateTreeNode(current, node.id, (candidate) => markTreeNodeLoaded(candidate, node.id, children))
+        updateTreeNode(current, node.id, (candidate) => markTreeNodeLoaded(candidate, node.children, children))
       )
     },
     [requestCachedResource]
@@ -765,7 +693,7 @@ export function PolicyTemplateDependencies() {
     (node: TemplateGroupTreeNode) => {
       if (node.state !== 'unloaded') return
       setTreeNodes((current) => updateTreeNode(current, node.id, markTemplateGroupLoading))
-      void readBatch(node.group.references, node.ancestors, node.id)
+      void readBatch(node)
     },
     [readBatch]
   )
@@ -778,21 +706,15 @@ export function PolicyTemplateDependencies() {
       const ancestors = [...node.ancestors, referenceKey]
       setTreeNodes((current) => updateTreeNode(current, node.id, markDependencyNodeLoading))
 
-      const branches = normalizePolicyDependencyBranches(
-        node.resource as Policy,
-        node.reference.sourcePolicyNamespace ?? node.reference.declaredNamespace ?? policyNamespace,
-        location,
-        true
-      )
+      const branches = getPolicyBranches(node.resource as Policy, node.reference, policyNamespace, location)
       void loadPolicyChildren(node, branches, ancestors)
     },
     [loadPolicyChildren, location, policyNamespace]
   )
 
-  const handleExpand = useCallback(
-    (_event: React.MouseEvent, item: TreeViewDataItem) => {
-      if (!item.id) return
-      const node = findTreeNode(treeNodes, item.id)
+  const loadChildren = useCallback(
+    (id: string) => {
+      const node = findTreeNode(treeNodes, id)
       if (!node) return
 
       if (node.type === 'template-group') {
@@ -803,40 +725,6 @@ export function PolicyTemplateDependencies() {
     },
     [treeNodes, expandTemplateGroup, expandPolicyDependency]
   )
-
-  useEffect(() => {
-    if (loadedReferenceSignature !== referencesSignature) return
-    const remaining = MAX_DEFAULT_EXPANDED_PROBLEM_POLICIES - defaultExpandedNodeIdsRef.current.size
-    if (remaining <= 0) return
-
-    const nodesToExpand = getVisibleDependencyNodes(treeNodes)
-      .filter((node) => {
-        if (
-          node.evaluation?.result !== 'unmet' ||
-          node.state !== 'ready' ||
-          node.resource?.kind !== 'Policy' ||
-          defaultExpandedNodeIdsRef.current.has(node.id)
-        ) {
-          return false
-        }
-        return policyHasDependencies(
-          node.resource as Policy,
-          node.reference.sourcePolicyNamespace ?? node.reference.declaredNamespace ?? policyNamespace,
-          location
-        )
-      })
-      .slice(0, remaining)
-
-    if (nodesToExpand.length === 0) return
-
-    const expandedNodeIds = new Set(defaultExpandedNodeIdsRef.current)
-    nodesToExpand.forEach((node) => expandedNodeIds.add(node.id))
-    defaultExpandedNodeIdsRef.current = expandedNodeIds
-    setDefaultExpandedNodeIds(expandedNodeIds)
-    nodesToExpand.forEach((node) => {
-      handleExpand({} as React.MouseEvent, { id: node.id } as TreeViewDataItem)
-    })
-  }, [treeNodes, handleExpand, loadedReferenceSignature, referencesSignature, location, policyNamespace])
 
   const retryDependency = useCallback(
     async (nodeId: string) => {
@@ -896,15 +784,13 @@ export function PolicyTemplateDependencies() {
     [t]
   )
 
-  const treeData = useMemo<TreeViewDataItem[]>(() => {
-    function toTreeViewItem(node: DisplayTreeNode): TreeViewDataItem {
+  const treeData = useMemo<PolicyDependencyItem[]>(() => {
+    function toTreeViewItem(node: TreeNode): PolicyDependencyItem {
       switch (node.type) {
         case 'message':
-          return getMessageTreeViewItem(node)
+          return { id: node.id, name: t('No dependencies') }
         case 'root':
           return getRootTreeViewItem(node)
-        case 'summary':
-          return getSummaryTreeViewItem(node)
         case 'template-group':
           return getTemplateGroupTreeViewItem(node)
         case 'dependency':
@@ -912,22 +798,7 @@ export function PolicyTemplateDependencies() {
       }
     }
 
-    function toTreeViewItems(nodes: TreeNode[]): TreeViewDataItem[] {
-      const presented = getDependencyPresentation(nodes, showAllDependencies)
-      return presented.nodes.map(toTreeViewItem)
-    }
-
-    function getMessageTreeViewItem(node: MessageTreeNode): TreeViewDataItem {
-      const message = {
-        expand: t('Expand to load dependencies'),
-        loading: t('Loading dependencies'),
-        empty: t('No dependencies'),
-        cycle: t('Cycle detected'),
-      }[node.message]
-      return { id: node.id, name: message }
-    }
-
-    function getRootTreeViewItem(node: RootTreeNode): TreeViewDataItem {
+    function getRootTreeViewItem(node: RootTreeNode): PolicyDependencyItem {
       return {
         id: node.id,
         name: (
@@ -937,48 +808,27 @@ export function PolicyTemplateDependencies() {
           </span>
         ),
         defaultExpanded: true,
-        children: toTreeViewItems(node.children),
+        children: node.children.map(toTreeViewItem),
       }
     }
 
-    function getSummaryTreeViewItem(node: DependencySummaryTreeNode): TreeViewDataItem {
-      const count = node.children.length
-      const name =
-        node.summaryType === 'met'
-          ? t('{{count}} met dependency', { count })
-          : t('{{count}} more dependency', { count })
-      return { id: node.id, name, children: toTreeViewItems(node.children) }
-    }
-
-    function getTemplateGroupTreeViewItem(node: TemplateGroupTreeNode): TreeViewDataItem {
-      const hasPlaceholder = node.state === 'unloaded' || node.state === 'loading'
-      let children: TreeViewDataItem[] | undefined
-      if (node.children.length > 0) {
-        children = toTreeViewItems(node.children)
-      } else if (hasPlaceholder) {
-        children = [toTreeViewItem(makeMessage(`${node.id}-expand`, 'expand'))]
-      }
+    function getTemplateGroupTreeViewItem(node: TemplateGroupTreeNode): PolicyDependencyItem {
       return {
         id: node.id,
+        loadState: node.state === 'unloaded' || node.state === 'loading' ? node.state : undefined,
+        loadKey: node.children,
         name: t('{{kind}} template: {{name}}', { kind: node.group.template.kind, name: node.group.template.name }),
-        children,
+        children: node.children.map(toTreeViewItem),
       }
     }
 
-    function canExpandDependency(node: DependencyTreeNode): boolean {
-      if (node.state === 'loading-children') return true
-      if (node.state !== 'ready' || node.resource?.kind !== 'Policy') return false
+    function getDependencyLoadState(node: DependencyTreeNode): PolicyDependencyItem['loadState'] {
+      if (node.state === 'loading-children') return 'loading'
+      if (node.state !== 'ready' || node.resource?.kind !== 'Policy') return undefined
       const policyResource = node.resource as Policy
-      const sourceNamespace =
-        node.reference.sourcePolicyNamespace ?? node.reference.declaredNamespace ?? policyNamespace
-      return Boolean(policyResource.spec && policyHasDependencies(policyResource, sourceNamespace, location))
-    }
-
-    function getDependencyChildren(node: DependencyTreeNode): TreeViewDataItem[] | undefined {
-      if (node.children.length > 0) return toTreeViewItems(node.children)
-      if (!canExpandDependency(node)) return undefined
-      const placeholderMessage = node.state === 'ready' ? 'expand' : 'loading'
-      return [toTreeViewItem(makeMessage(`${node.id}-expand`, placeholderMessage))]
+      if (!policyResource.spec) return undefined
+      const branches = getPolicyBranches(policyResource, node.reference, policyNamespace, location)
+      return branches.policyWide.length || branches.templates.length ? 'unloaded' : undefined
     }
 
     function getStatusPill(observed: string): React.ReactNode {
@@ -1036,7 +886,7 @@ export function PolicyTemplateDependencies() {
       return (
         <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
           {renderKindBadge(node.reference.kind)}
-          {!dependencyHref && <span>{displayName}</span>}
+          <span className={dependencyHref ? 'pf-v6-screen-reader' : undefined}>{displayName}</span>
           {node.state === 'cycle' && <span>{t('Cycle detected')}</span>}
           {node.state === 'loading-children' && <Spinner size="sm" aria-label={t('Loading dependencies')} />}
         </span>
@@ -1090,7 +940,7 @@ export function PolicyTemplateDependencies() {
       )
     }
 
-    function getDependencyTreeViewItem(node: DependencyTreeNode): TreeViewDataItem {
+    function getDependencyTreeViewItem(node: DependencyTreeNode): PolicyDependencyItem {
       const expected = requiredLabel(node.reference)
       const observed = observedLabel(node.evaluation)
       const displayName = getDependencyDisplayName(node.reference)
@@ -1107,8 +957,10 @@ export function PolicyTemplateDependencies() {
       return {
         id: node.id,
         name: getDependencyName(node, displayName, dependencyHref),
-        defaultExpanded: defaultExpandedNodeIds.has(node.id),
-        children: getDependencyChildren(node),
+        dependency: { name: displayName, result: node.evaluation?.result },
+        loadState: getDependencyLoadState(node),
+        loadKey: node.children,
+        children: node.children.length ? node.children.map(toTreeViewItem) : undefined,
         action: getDependencyAction(
           node,
           displayName,
@@ -1120,61 +972,34 @@ export function PolicyTemplateDependencies() {
       }
     }
 
-    return toTreeViewItems(treeNodes)
-  }, [
-    treeNodes,
-    t,
-    requiredLabel,
-    observedLabel,
-    retryDependency,
-    location,
-    policyNamespace,
-    policyName,
-    showAllDependencies,
-    defaultExpandedNodeIds,
-  ])
-
-  const collapsedDependencyCount = useMemo(() => countCollapsedDependencies(treeNodes), [treeNodes])
+    return treeNodes.map(toTreeViewItem)
+  }, [treeNodes, t, requiredLabel, observedLabel, retryDependency, location, policyNamespace, policyName])
 
   if (!hasPolicyContext || (!propagatedPolicy && !loadCompleted) || references?.length === 0) return null
 
-  let bodyContent: React.ReactNode
-  if (!propagatedPolicy || references === undefined) {
-    bodyContent = <AcmAlert variant="warning" title={t('Dependency status unavailable')} isInline noClose />
-  } else if (treeNodes.length === 0) {
-    bodyContent = <output>{t('Loading dependencies')}</output>
-  } else {
-    bodyContent = (
-      <TreeView
-        aria-label={t('Policy template dependencies')}
-        className={dependencyTreeClass}
-        data={treeData}
-        onExpand={handleExpand}
-        hasGuides
-        hasSelectableNodes
-      />
+  if (propagatedPolicy && references && treeNodes.length && loadedReferenceSignature === referencesSignature) {
+    return (
+      <PageSection hasBodyWrapper={false} style={{ paddingBottom: '0' }}>
+        <PolicyDependencyTreeView
+          key={JSON.stringify([clusterName, policyNamespace, policyName, apiGroup, apiVersion, kind, templateName])}
+          items={treeData}
+          onLoadChildren={loadChildren}
+          treeClassName={dependencyTreeClass}
+        />
+      </PageSection>
     )
   }
-
   return (
     <PageSection hasBodyWrapper={false} style={{ paddingBottom: '0' }}>
       <Card>
-        <CardTitle>
-          <div className={dependencyCardTitleClass}>
-            <span>{t('Dependencies')}</span>
-            {collapsedDependencyCount > 0 && (
-              <Button
-                variant="link"
-                isInline
-                data-testid="show-all-dependencies"
-                onClick={() => setShowAllDependencies((current) => !current)}
-              >
-                {showAllDependencies ? t('Show fewer') : t('Show all ({{count}})', { count: collapsedDependencyCount })}
-              </Button>
-            )}
-          </div>
-        </CardTitle>
-        <CardBody>{bodyContent}</CardBody>
+        <CardTitle>{t('Dependencies')}</CardTitle>
+        <CardBody>
+          {!propagatedPolicy || !references ? (
+            <AcmAlert variant="warning" title={t('Dependency status unavailable')} isInline noClose />
+          ) : (
+            <output>{t('Loading dependencies')}</output>
+          )}
+        </CardBody>
       </Card>
     </PageSection>
   )

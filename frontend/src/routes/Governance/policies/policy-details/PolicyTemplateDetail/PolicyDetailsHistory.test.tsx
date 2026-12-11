@@ -1,8 +1,10 @@
 /* Copyright Contributors to the Open Cluster Management project */
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { axe } from 'jest-axe'
 import { MemoryRouter, generatePath, Routes, Route } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
 import type { FleetResourceRequestError } from '~/resources/utils/fleet-resource-request'
+import * as fleet from '~/resources/utils/fleet-resource-request'
 import { policiesState } from '../../../../../atoms'
 import {
   waitForText,
@@ -117,8 +119,8 @@ const mockTemplateDetailsContext = (template: any, templateError?: FleetResource
   })
 }
 
-function renderPolicyHistory(clusterName: string, policies: Policy[]) {
-  const path = generatePath(NavigationPath.policyDetailsHistory, {
+function policyHistoryPath(clusterName: string) {
+  return generatePath(NavigationPath.policyDetailsHistory, {
     namespace: 'test',
     name: rootPolicy.metadata.name!,
     clusterName,
@@ -127,9 +129,12 @@ function renderPolicyHistory(clusterName: string, policies: Policy[]) {
     kind: 'ConfigurationPolicy',
     templateName: 'policy-set-with-1-placement-policy-1',
   })
+}
+
+function renderPolicyHistory(clusterName: string, policies: Policy[]) {
   render(
     <StateProvider initializeStore={(store) => store.set(policiesState, policies)}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[policyHistoryPath(clusterName)]}>
         <Routes>
           <Route path={NavigationPath.policyDetailsHistory} element={<PolicyDetailsHistory />} />
         </Routes>
@@ -137,6 +142,103 @@ function renderPolicyHistory(clusterName: string, policies: Policy[]) {
     </StateProvider>
   )
 }
+
+describe('Template recovery while History is open', () => {
+  const missing = { errorMessage: 'ConfigurationPolicy not found', errorKind: 'not-found' } as const
+  const forbidden = { errorMessage: 'Access denied', errorKind: 'forbidden' } as const
+
+  afterEach(() => jest.restoreAllMocks())
+
+  function openHistory() {
+    let updatePolicies!: (policies: Policy[]) => void
+    render(
+      <StateProvider
+        initializeStore={(store) => {
+          store.set(policiesState, mockPendingPolicy)
+          updatePolicies = (policies) => store.set(policiesState, policies)
+        }}
+      >
+        <MemoryRouter initialEntries={[policyHistoryPath('local-cluster')]}>
+          <Routes>
+            <Route element={<PolicyTemplateDetailsPage.PolicyTemplateDetailsPage />}>
+              <Route path={NavigationPath.policyDetailsHistory} element={<PolicyDetailsHistory />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </StateProvider>
+    )
+    return (lastTimestamp = '2026-12-10T17:00:00Z') => {
+      const policies = structuredClone(mockPendingPolicy)
+      const detail = policies[1].status!.details![0]
+      detail.compliant = 'NonCompliant'
+      detail.history = [{ eventName: 'evaluation', lastTimestamp, message: 'NonCompliant; resource differs' }]
+      act(() => updatePolicies(policies))
+    }
+  }
+
+  test('retries the missing template and restores both tabs after a new evaluation', async () => {
+    const read = jest.spyOn(fleet, 'fleetResourceRequest').mockResolvedValueOnce(missing)
+    let finishRetry!: () => void
+    read.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRetry = () =>
+            resolve({ apiVersion: 'policy.open-cluster-management.io/v1', kind: 'ConfigurationPolicy' })
+        })
+    )
+    const reportRecovery = openHistory()
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull())
+    expect(screen.getByRole('tab', { name: 'History', selected: true })).toBeVisible()
+    const history = await screen.findByRole('grid', { name: 'Policy history table' })
+    expect(within(history).getByText(/Dependencies were not satisfied/)).toBeVisible()
+    expect(screen.queryByText(missing.errorMessage)).toBeNull()
+
+    reportRecovery('2022-02-15T00:00:00Z')
+    expect(read).toHaveBeenCalledTimes(1)
+    reportRecovery()
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('tab', { name: 'YAML' })).toBeNull()
+    await act(async () => finishRetry())
+    expect(await screen.findByRole('tab', { name: 'Details' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'YAML' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'History', selected: true })).toBeVisible()
+    expect(screen.queryByText(missing.errorMessage)).toBeNull()
+    expect(within(history).getByText('resource differs')).toBeVisible()
+    reportRecovery()
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(await axe(screen.getByRole('tablist'))).toHaveNoViolations()
+  })
+
+  test('shows a failed retry once when recovery arrives before the first lookup finishes', async () => {
+    let finishFirst!: () => void
+    const read = jest
+      .spyOn(fleet, 'fleetResourceRequest')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = () => resolve(missing)
+          })
+      )
+      .mockResolvedValue(forbidden)
+    const reportRecovery = openHistory()
+    expect(await screen.findByText(/Dependencies were not satisfied/)).toBeVisible()
+    reportRecovery()
+    await act(async () => finishFirst())
+    expect(await screen.findByText(forbidden.errorMessage)).toBeVisible()
+    expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull()
+    reportRecovery()
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  test('keeps a permission error when the policy reports recovery', async () => {
+    const read = jest.spyOn(fleet, 'fleetResourceRequest').mockResolvedValue(forbidden)
+    const reportRecovery = openHistory()
+    expect(await screen.findByText(forbidden.errorMessage)).toBeVisible()
+    reportRecovery()
+    expect(screen.getByText(forbidden.errorMessage)).toBeVisible()
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+})
 
 // Mock templates for discovered policies
 const mockConfigurationPolicyTemplate = {

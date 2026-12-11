@@ -1,6 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { PageSection } from '@patternfly/react-core'
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { generatePath, Outlet, useMatch, useOutletContext, useParams } from 'react-router'
 import { useTranslation } from '../../../../../lib/acm-i18next'
 import { NavigationPath } from '../../../../../NavigationPath'
@@ -17,6 +17,7 @@ export type TemplateDetailsContext = {
   hasParentPolicy?: boolean
   template: any
   templateError?: FleetResourceRequestError
+  retryTemplate?: () => void
   templateLoading: boolean
   handleAuditViolation: (n: number) => void
 }
@@ -26,6 +27,7 @@ export function PolicyTemplateDetailsPage() {
   const [template, setTemplate] = useState<any>()
   const [templateLoading, setTemplateLoading] = useState<boolean>(true)
   const [templateError, setTemplateError] = useState<FleetResourceRequestError>()
+  const [readAttempt, retryTemplate] = useReducer((attempt: number) => attempt + 1, 0)
   const [auditViolations, setAuditViolations] = useState<number | undefined>()
   const { managedClusterAddonsState } = useSharedAtoms()
   const managedClusterAddOns = useSharedValue(managedClusterAddonsState)
@@ -139,29 +141,37 @@ export function PolicyTemplateDetailsPage() {
     templateNamespace = urlParams.templateNamespace || templateNamespace
   }
 
+  const templateRequest = useMemo(() => {
+    // Skip incomplete routes to avoid unnecessary ManagedClusterView requests.
+    if (isUnsupported || !kind || !templateName || !apiVersion) return
+    return {
+      cluster: templateClusterName,
+      resource: {
+        apiVersion: apiGroup ? `${apiGroup}/${apiVersion}` : apiVersion,
+        kind,
+        name: templateName,
+        namespace: templateNamespace,
+      },
+    }
+  }, [kind, apiGroup, apiVersion, templateName, templateClusterName, templateNamespace, isUnsupported])
+
   useEffect(() => {
     setTemplate(undefined)
     setTemplateError(undefined)
-    // Skip incomplete routes to avoid unnecessary ManagedClusterView requests.
-    if (isUnsupported || !kind || !templateName || !apiVersion) {
-      return
-    }
+  }, [templateRequest])
 
+  useEffect(() => {
+    if (!templateRequest) return
     let ignore = false
     setTemplateLoading(true)
-    const version = apiGroup ? `${apiGroup}/${apiVersion}` : apiVersion
-    fleetResourceRequest('GET', templateClusterName, {
-      apiVersion: version,
-      kind,
-      name: templateName,
-      namespace: templateNamespace,
-    })
+    fleetResourceRequest('GET', templateRequest.cluster, templateRequest.resource)
       .then((res) => {
         if (ignore) return
         if ('errorMessage' in res) {
           setTemplateError(res)
         } else {
           setTemplate(res)
+          setTemplateError(undefined)
         }
         setTemplateLoading(false)
       })
@@ -174,7 +184,7 @@ export function PolicyTemplateDetailsPage() {
     return () => {
       ignore = true
     }
-  }, [kind, apiGroup, apiVersion, templateName, templateClusterName, templateNamespace, isUnsupported])
+  }, [templateRequest, readAttempt])
 
   const handleAuditViolation = useCallback(
     (policyViolation: number): void => {
@@ -189,6 +199,7 @@ export function PolicyTemplateDetailsPage() {
     () => ({
       template,
       templateError,
+      retryTemplate: historyOnly ? retryTemplate : undefined,
       clusterName,
       templateClusterName,
       templateNamespace,
@@ -200,6 +211,7 @@ export function PolicyTemplateDetailsPage() {
     [
       template,
       templateError,
+      historyOnly,
       clusterName,
       templateClusterName,
       templateNamespace,
