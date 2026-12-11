@@ -1,0 +1,155 @@
+# Golden CAPOA+CAPK pod-networking reference (from rlobillo/cnv-ci@capoa-kubevirt
+# manifests/caas/nested-cluster.yaml). Used as the contract for
+# kubevirt-standalone-template.hbs. Do not apply as-is; variables are envsubst placeholders.
+#
+# Source: https://github.com/rlobillo/cnv-ci/blob/capoa-kubevirt/manifests/caas/nested-cluster.yaml
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${TENANT_NAMESPACE}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pull-secret
+  namespace: ${TENANT_NAMESPACE}
+type: kubernetes.io/dockerconfigjson
+data:
+  .dockerconfigjson: ${PULL_SECRET_B64}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: infra-cluster-credentials
+  namespace: ${TENANT_NAMESPACE}
+type: Opaque
+data:
+  kubeconfig: ${INFRA_KUBECONFIG_B64}
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: ${NESTED_CLUSTER_NAME}
+  namespace: ${TENANT_NAMESPACE}
+spec:
+  clusterNetwork:
+    pods:
+      cidrBlocks:
+        - 10.132.0.0/14
+    services:
+      cidrBlocks:
+        - 172.31.0.0/16
+  controlPlaneRef:
+    apiGroup: controlplane.cluster.x-k8s.io
+    kind: OpenshiftAssistedControlPlane
+    name: ${NESTED_CLUSTER_NAME}
+  infrastructureRef:
+    apiGroup: infrastructure.cluster.x-k8s.io
+    kind: KubevirtCluster
+    name: ${NESTED_CLUSTER_NAME}
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1alpha1
+kind: KubevirtCluster
+metadata:
+  name: ${NESTED_CLUSTER_NAME}
+  namespace: ${TENANT_NAMESPACE}
+spec:
+  controlPlaneServiceTemplate:
+    spec:
+      type: ClusterIP
+  infraClusterSecretRef:
+    name: infra-cluster-credentials
+    namespace: ${TENANT_NAMESPACE}
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1alpha1
+kind: KubevirtMachineTemplate
+metadata:
+  name: ${NESTED_CLUSTER_NAME}-controlplane
+  namespace: ${TENANT_NAMESPACE}
+spec:
+  template:
+    spec:
+      virtualMachineBootstrapCheck:
+        checkStrategy: none
+      virtualMachineTemplate:
+        metadata:
+          namespace: ${TENANT_NAMESPACE}
+        spec:
+          dataVolumeTemplates:
+            - metadata:
+                name: rootdisk
+              spec:
+                source:
+                  pvc:
+                    name: rhcos-golden-${OCP_MAJOR_MINOR}
+                    namespace: ${TENANT_NAMESPACE}
+                storage:
+                  accessModes:
+                    - ReadWriteMany
+                  resources:
+                    requests:
+                      storage: 100Gi
+                  storageClassName: ${ROOTDISK_STORAGE_CLASS}
+                  volumeMode: Block
+          runStrategy: Always
+          template:
+            metadata:
+              annotations:
+                kubevirt.io/allow-pod-bridge-network-live-migration: ''
+            spec:
+              evictionStrategy: LiveMigrateIfPossible
+              domain:
+                cpu:
+                  cores: 4
+                devices:
+                  disks:
+                    - disk:
+                        bus: virtio
+                      name: rootdisk
+                  interfaces:
+                    - bridge: {}
+                      name: default
+                memory:
+                  guest: 16Gi
+              networks:
+                - name: default
+                  pod: {}
+              volumes:
+                - dataVolume:
+                    name: rootdisk
+                  name: rootdisk
+---
+apiVersion: controlplane.cluster.x-k8s.io/v1alpha3
+kind: OpenshiftAssistedControlPlane
+metadata:
+  name: ${NESTED_CLUSTER_NAME}
+  namespace: ${TENANT_NAMESPACE}
+spec:
+  distributionVersion: '${OCP_VERSION}'
+  upgradePolicy: Unrestricted
+  replicas: 3
+  machineTemplate:
+    metadata:
+      labels:
+        cluster.x-k8s.io/cluster-name: ${NESTED_CLUSTER_NAME}
+    infrastructureRef:
+      apiGroup: infrastructure.cluster.x-k8s.io
+      kind: KubevirtMachineTemplate
+      name: ${NESTED_CLUSTER_NAME}-controlplane
+  config:
+    clusterName: ${NESTED_CLUSTER_NAME}
+    baseDomain: ${BASE_DOMAIN}
+    mastersSchedulable: true
+    pullSecretRef:
+      name: pull-secret
+    sshAuthorizedKey: '${SSH_AUTHORIZED_KEY}'
+    cloudControllerManager:
+      enabled: true
+    csiDriver:
+      enabled: true
+      infraStorageClass: ${CSI_STORAGE_CLASS}
+  openshiftAssistedConfigSpec:
+    pullSecretRef:
+      name: pull-secret
+    sshAuthorizedKey: '${SSH_AUTHORIZED_KEY}'

@@ -33,6 +33,8 @@ import {
   getNamespace,
   secretName,
   setAvailableConnections,
+  toK8sDnsLabel,
+  yamlDoubleQuoted,
 } from './controlData/ControlDataHelpers'
 import aiTemplate from './templates/assisted-installer/ai-template.hbs'
 import cimTemplate from './templates/assisted-installer/cim-template.hbs'
@@ -89,6 +91,8 @@ Handlebars.registerHelper('or', (...args) => {
   const values = args.slice(0, -1)
   return values.some(Boolean)
 })
+Handlebars.registerHelper('toK8sDnsLabel', toK8sDnsLabel)
+Handlebars.registerHelper('yamlDoubleQuoted', yamlDoubleQuoted)
 
 interface CreationStatus {
   status: string
