@@ -1,6 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import { ExternalLinkAltIcon } from '@patternfly/react-icons'
+import { sha256 } from 'js-sha256'
 import jsYaml from 'js-yaml'
 import _ from 'lodash'
 import { AutomationProviderHint } from '../../../../../../components/AutomationProviderHint.tsx'
@@ -175,6 +176,66 @@ export const setAvailableOCPMap = (control) => {
   }
 }
 
+const STORAGE_CLASS_ANNOTATION_DEFAULT = 'storageclass.kubernetes.io/is-default-class'
+const STORAGE_CLASS_ANNOTATION_VIRT_DEFAULT = 'storageclass.kubevirt.io/is-default-virt-class'
+
+const isStorageClassAnnotationTrue = (key, annotations = {}) => annotations?.[key] === 'true'
+
+/** Prefer virt default, then cluster default, then everything else (A–Z). */
+const getStorageClassRecommendationRank = (annotations = {}) => {
+  if (isStorageClassAnnotationTrue(STORAGE_CLASS_ANNOTATION_VIRT_DEFAULT, annotations)) {
+    return 0
+  }
+  if (isStorageClassAnnotationTrue(STORAGE_CLASS_ANNOTATION_DEFAULT, annotations)) {
+    return 1
+  }
+  return 2
+}
+
+/** Opt-in: list every class, rank virt/cluster defaults, and preselect the recommendation. */
+const setRankedAvailableStorageClasses = (control, storageclasses) => {
+  control.available = []
+  control.availableMap = {}
+
+  const sorted = [...storageclasses].sort((a, b) => {
+    const rankDiff =
+      getStorageClassRecommendationRank(a.metadata?.annotations) -
+      getStorageClassRecommendationRank(b.metadata?.annotations)
+    if (rankDiff !== 0) {
+      return rankDiff
+    }
+    return (a.metadata?.name || '').localeCompare(b.metadata?.name || '')
+  })
+
+  const recommendedName = sorted.find((item) => getStorageClassRecommendationRank(item.metadata?.annotations) < 2)
+    ?.metadata?.name
+
+  sorted.forEach((item) => {
+    const name = item.metadata?.name
+    if (!name) {
+      return
+    }
+    control.available.push(name)
+    control.availableMap[name] = {
+      recommended: name === recommendedName,
+      replacements: {
+        storageClassName: name,
+      },
+    }
+  })
+
+  // Prefer the recommended / default class when nothing is selected yet.
+  // Use setActive so the template refreshes even when the YAML editor is closed.
+  if (!control.active && control.available.length > 0) {
+    const selected = recommendedName || control.available[0]
+    if (control.setActive) {
+      control.setActive(selected)
+    } else {
+      control.active = selected
+    }
+  }
+}
+
 export const setAvailableStorageClasses = (control, result) => {
   const { loading } = result
   const { data } = result
@@ -194,21 +255,25 @@ export const setAvailableStorageClasses = (control, result) => {
       control.isLoaded = true
       control.hasReplacements = true
       control.noHandlebarReplacements = true
-      storageclasses.forEach((item) => {
-        const {
-          metadata: { name, annotations },
-        } = item
-        const defaultClassAnnotation = annotations?.['storageclass.kubernetes.io/is-default-class']
-        if (defaultClassAnnotation) {
-          control.available.push(name)
-          control.availableMap[name] = {
-            replacements: {
-              storageClassName: name,
-            },
+      if (control.rankStorageClasses) {
+        setRankedAvailableStorageClasses(control, storageclasses)
+      } else {
+        storageclasses.forEach((item) => {
+          const {
+            metadata: { name, annotations },
+          } = item
+          const defaultClassAnnotation = annotations?.['storageclass.kubernetes.io/is-default-class']
+          if (defaultClassAnnotation) {
+            control.available.push(name)
+            control.availableMap[name] = {
+              replacements: {
+                storageClassName: name,
+              },
+            }
           }
-        }
-      })
-      control.available.reverse()
+        })
+        control.available.reverse()
+      }
     }
   } else {
     control.isLoading = loading
@@ -413,6 +478,85 @@ export const reverseStorageClass = (control, templateObject) => {
   )
   if (active && !control.active) {
     control.active = active.$v
+  }
+  return control
+}
+
+const KUBEVIRT_MACHINE_STORAGE_CLASS_PATH =
+  'spec.template.spec.virtualMachineTemplate.spec.dataVolumeTemplates[0].spec.storage.storageClassName'
+
+const isHandlebarsOptions = (value) =>
+  !!value && typeof value === 'object' && !Array.isArray(value) && Object.prototype.hasOwnProperty.call(value, 'hash')
+
+/** Join name parts into a DNS-1123 label within the 63-character Kubernetes limit. */
+export const toK8sDnsLabel = (...args) => {
+  const values = isHandlebarsOptions(args[args.length - 1]) ? args.slice(0, -1) : args
+  const parts = values.filter((part) => part != null && part !== '')
+  const name = parts.join('-')
+  if (name.length <= 63) {
+    return name
+  }
+  // Keep a readable prefix and append an 8-char digest so distinct full names stay unique.
+  const digest = sha256(name).slice(0, 8)
+  const prefix = name.slice(0, 54).replace(/-+$/g, '')
+  return `${prefix}-${digest}`
+}
+
+/** Emit a single-line double-quoted YAML scalar (newlines escaped). */
+export const yamlDoubleQuoted = (...args) => {
+  const values = isHandlebarsOptions(args[args.length - 1]) ? args.slice(0, -1) : args
+  const value = values[0]
+  if (value == null) {
+    return '""'
+  }
+  return JSON.stringify(String(value).replace(/\s+$/u, ''))
+}
+
+const clusterNameFromTemplateObject = (templateObject) =>
+  templateObject?.ManagedCluster?.[0]?.$raw?.metadata?.name || templateObject?.Cluster?.[0]?.$raw?.metadata?.name
+
+/** Reverse storage class from a CAPOA/CAPK KubevirtMachineTemplate (Standalone). */
+export const reverseKubeVirtMachineStorageClass = (control, templateObject) => {
+  const templates = templateObject?.KubevirtMachineTemplate
+  if (!Array.isArray(templates) || templates.length === 0) {
+    return control
+  }
+
+  const getTemplateName = (item) => item?.$raw?.metadata?.name
+
+  let matchedTemplate
+  const groupControls = control.groupControlData
+  if (Array.isArray(groupControls)) {
+    const workerGroupName = groupControls.find(({ id }) => id === 'workerGroupName')?.active
+    const clusterName = clusterNameFromTemplateObject(templateObject)
+    if (workerGroupName && clusterName) {
+      // Match the exact name the template emits (including truncated+hashed labels).
+      const expected = toK8sDnsLabel(clusterName, workerGroupName)
+      matchedTemplate = templates.find((item) => getTemplateName(item) === expected)
+    }
+  } else {
+    // Prefer OACP infrastructureRef, else exact <cluster>-controlplane (not a suffix —
+    // workers can be named *-controlplane and would falsely match endsWith).
+    const clusterName = clusterNameFromTemplateObject(templateObject)
+    const infrastructureRefName =
+      templateObject?.OpenshiftAssistedControlPlane?.[0]?.$raw?.spec?.machineTemplate?.infrastructureRef?.name
+    const expected = infrastructureRefName || (clusterName ? `${clusterName}-controlplane` : undefined)
+    if (expected) {
+      matchedTemplate = templates.find((item) => getTemplateName(item) === expected)
+    }
+  }
+
+  if (!matchedTemplate) {
+    return control
+  }
+
+  const active = getValue(
+    { KubevirtMachineTemplate: [matchedTemplate] },
+    `KubevirtMachineTemplate[0].${KUBEVIRT_MACHINE_STORAGE_CLASS_PATH}`
+  )
+  // Prefer a non-empty YAML value whenever it differs from the form (YAML edits).
+  if (active && active !== control.active) {
+    control.active = active
   }
   return control
 }

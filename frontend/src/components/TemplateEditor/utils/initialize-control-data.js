@@ -43,12 +43,14 @@ export const initializeControlData = (initialControlData, onControlInitialize, i
     }
   })
 
-  // if any card controls, set this as parent control data
+  // Worker-row ownership must exist before reverseTemplate runs (YAML sync / edit).
+  // renderGroup also sets this later, but storage reverse can run first and would
+  // otherwise treat worker fields as top-level (control-plane) controls.
   if (inGroup) {
     parentControlData.forEach((c) => {
+      c.groupControlData = parentControlData
       if (c.type === 'cards') {
         c.uniqueGroupID = uniqueGroupID
-        c.groupControlData = parentControlData
       }
     })
     parentControlData.unshift({

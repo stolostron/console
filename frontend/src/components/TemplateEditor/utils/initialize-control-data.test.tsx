@@ -6,6 +6,31 @@ describe('initialize-control-data tests', () => {
   test('happy path', async () => {
     expect(removeCircular(initializeControlDataFn(...initializeControlData.args))).toEqual(initializeControlData.ret)
   })
+
+  test('attaches groupControlData to every control in a seeded worker row', () => {
+    const initialized = initializeControlDataFn(
+      [
+        {
+          id: 'workerGroups',
+          type: 'group',
+          controlData: [
+            { id: 'workerGroupName', type: 'text', active: 'compute' },
+            { id: 'workerStorageClass', type: 'combobox', active: '' },
+          ],
+        },
+      ],
+      undefined,
+      (key: string) => key
+    )
+    const workerRow = initialized[0].active[0]
+    const workerStorageClass = workerRow.find(({ id }: { id: string }) => id === 'workerStorageClass')
+    const workerGroupName = workerRow.find(({ id }: { id: string }) => id === 'workerGroupName')
+    expect(workerStorageClass.groupControlData).toBe(workerRow)
+    expect(workerGroupName.groupControlData).toBe(workerRow)
+    expect(workerStorageClass.groupControlData.find(({ id }: { id: string }) => id === 'workerGroupName').active).toBe(
+      'compute'
+    )
+  })
 })
 
 const mockGetsharedsubscriptionwarning = jest.fn()
