@@ -610,6 +610,17 @@ export function AcmDataFormWizard(props: {
             <ActionListGroup>
               <ActionListItem>
                 <Button
+                  variant="secondary"
+                  onClick={activeStep?.id === firstSection?.title && formData.back ? formData.back : goToPrevStep}
+                  isDisabled={
+                    formData.back ? false : activeStep?.id === firstSection?.title || isSubmitting || props.isDisabled
+                  }
+                >
+                  {formData.backLabel}
+                </Button>
+              </ActionListItem>
+              <ActionListItem>
+                <Button
                   variant="primary"
                   onClick={(event) => {
                     setShowSectionErrors((showSectionErrors) => {
@@ -633,17 +644,6 @@ export function AcmDataFormWizard(props: {
                 </Button>
               </ActionListItem>
               <ActionListItem>
-                <Button
-                  variant="secondary"
-                  onClick={activeStep?.id === firstSection?.title && formData.back ? formData.back : goToPrevStep}
-                  isDisabled={
-                    formData.back ? false : activeStep?.id === firstSection?.title || isSubmitting || props.isDisabled
-                  }
-                >
-                  {formData.backLabel}
-                </Button>
-              </ActionListItem>
-              <ActionListItem>
                 <Button variant="link" onClick={close} isDisabled={isSubmitting}>
                   {formData.cancelLabel}
                 </Button>
@@ -662,6 +662,11 @@ export function AcmDataFormWizard(props: {
         <ActionGroup>
           <ActionList>
             <ActionListGroup>
+              <ActionListItem>
+                <Button variant="secondary" onClick={goToPrevStep} isDisabled={isSubmitting || props.isDisabled}>
+                  {formData.backLabel}
+                </Button>
+              </ActionListItem>
               <ActionListItem>
                 <Button
                   onClick={() => {
@@ -685,11 +690,6 @@ export function AcmDataFormWizard(props: {
                   isLoading={isSubmitting}
                 >
                   {submitText}
-                </Button>
-              </ActionListItem>
-              <ActionListItem>
-                <Button variant="secondary" onClick={goToPrevStep} isDisabled={isSubmitting || props.isDisabled}>
-                  {formData.backLabel}
                 </Button>
               </ActionListItem>
             </ActionListGroup>
