@@ -14,6 +14,7 @@ import {
   getCCUpgradePercent,
   getIsHostedCluster,
   getProvider,
+  getRegion,
 } from './get-cluster'
 import { HostedClusterApiVersion, HostedClusterKind } from '../'
 import { ManagedCluster, ManagedClusterApiVersion, ManagedClusterKind } from '../managed-cluster'
@@ -2272,5 +2273,67 @@ describe('getProvider', () => {
       }
       expect(getCCUpgradePercent(curator, hc)).toBe('(60%)')
     })
+  })
+})
+
+describe('getRegion', () => {
+  const managedCluster = (labels?: Record<string, string>, regionClaim?: string): ManagedCluster =>
+    ({
+      apiVersion: ManagedClusterApiVersion,
+      kind: ManagedClusterKind,
+      metadata: { name: clusterName, labels },
+      status: regionClaim ? { clusterClaims: [{ name: 'region.open-cluster-management.io', value: regionClaim }] } : {},
+    }) as ManagedCluster
+  const clusterDeployment = (platform: Record<string, { region: string }>): ClusterDeployment =>
+    ({
+      apiVersion: ClusterDeploymentApiVersion,
+      kind: ClusterDeploymentKind,
+      metadata: { name: clusterName, namespace: clusterName },
+      spec: { platform },
+    }) as unknown as ClusterDeployment
+
+  // Users set the region label in the create wizard, so it must win over detected values
+  it('prefers the region label over the claim and the ClusterDeployment spec', () => {
+    expect(
+      getRegion(
+        managedCluster({ region: 'label-region' }, 'claim-region'),
+        undefined,
+        clusterDeployment({ aws: { region: 'cd-region' } })
+      )
+    ).toBe('label-region')
+  })
+
+  it('reads the label from ManagedClusterInfo when there is no ManagedCluster', () => {
+    const managedClusterInfo = {
+      apiVersion: ManagedClusterInfoApiVersion,
+      kind: ManagedClusterInfoKind,
+      metadata: { name: clusterName, namespace: clusterName, labels: { region: 'info-region' } },
+    } as ManagedClusterInfo
+    expect(getRegion(undefined, managedClusterInfo)).toBe('info-region')
+  })
+
+  // Imported clusters have no ClusterDeployment; the agent reports region as a cluster claim
+  it('falls back to the region cluster claim when there is no region label', () => {
+    expect(
+      getRegion(managedCluster({}, 'claim-region'), undefined, clusterDeployment({ aws: { region: 'cd-region' } }))
+    ).toBe('claim-region')
+  })
+
+  it('treats an empty region label as unset', () => {
+    expect(getRegion(managedCluster({ region: '' }, 'claim-region'))).toBe('claim-region')
+  })
+
+  it.each([
+    ['aws', 'us-east-1'],
+    ['gcp', 'us-central1'],
+    ['azure', 'eastus'],
+  ])('falls back to the %s ClusterDeployment platform region', (platform, region) => {
+    expect(getRegion(managedCluster(), undefined, clusterDeployment({ [platform]: { region } }))).toBe(region)
+  })
+
+  // The column shows '-' for undefined, so an empty string must not leak through
+  it('returns undefined when no source has a region', () => {
+    expect(getRegion(managedCluster({ region: '' }))).toBeUndefined()
+    expect(getRegion()).toBeUndefined()
   })
 })
