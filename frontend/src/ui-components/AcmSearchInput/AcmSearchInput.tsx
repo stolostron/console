@@ -32,6 +32,10 @@ export enum SearchOperator {
   LessThanOrEqualTo = '<=',
 }
 
+// Layout-neutral wrapper class (same approach PatternFly uses around Popper triggers) so the
+// wrapper can serve as the container for outside-click checks without affecting toolbar layout.
+const searchWidgetContentsClass = css({ display: 'contents' })
+
 export interface SearchableColumn {
   columnId: string
   availableOperators: SearchOperator[]
@@ -81,7 +85,7 @@ export function AcmSearchInput(props: Readonly<AcmSearchInputProps>) {
   } = props
 
   const { t } = useTranslation()
-  const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const searchWidgetRef = useRef<HTMLDivElement | null>(null)
   const advancedSearchPaneRef = useRef<HTMLDivElement | null>(null)
   const [isAdvancedSearchOpen, setIsAdvancedSearchOpen] = useState(false)
 
@@ -98,12 +102,14 @@ export function AcmSearchInput(props: Readonly<AcmSearchInputProps>) {
     [fuzzySearchOnChange]
   )
 
-  // clicking outside the menu should close it
+  // clicking outside the menu should close it. The search widget wrapper (not just the text
+  // input element) is treated as inside, so clicking the advanced search toggle button or the
+  // utilities does not close the menu.
   const handleClickOutside = (event: any) => {
     if (!isAdvancedSearchOpen || !advancedSearchPaneRef.current) return
 
     const isClickOutside =
-      !searchInputRef.current?.contains(event.target) && !advancedSearchPaneRef.current.contains(event.target)
+      !searchWidgetRef.current?.contains(event.target) && !advancedSearchPaneRef.current.contains(event.target)
 
     if (isClickOutside) {
       setIsAdvancedSearchOpen(false)
@@ -162,15 +168,15 @@ export function AcmSearchInput(props: Readonly<AcmSearchInputProps>) {
       placeholder={placeholder}
       spellCheck={spellCheck}
       resultsCount={resultsCount}
-      ref={searchInputRef}
       id="custom-advanced-search"
       style={style}
       className={inputMinWidthClass}
       onChange={(_event, value) => onChange(value)}
       onToggleAdvancedSearch={
         useAdvancedSearchPopper
-          ? (e, isOpen) => {
-              e.stopPropagation()
+          ? (_e, isOpen) => {
+              // Do not stop propagation: the click must reach window-level listeners
+              // so that other open toolbar popovers (e.g. the table Filter menu) close.
               setIsAdvancedSearchOpen(isOpen!)
             }
           : undefined
@@ -312,13 +318,19 @@ export function AcmSearchInput(props: Readonly<AcmSearchInputProps>) {
     </div>
   )
   return (
-    <Popper
-      trigger={searchInput}
-      popper={advancedSearchForm}
-      isVisible={isAdvancedSearchOpen}
-      enableFlip={false}
-      appendTo={() => document.querySelector('#custom-advanced-search')!}
-      zIndex={1}
-    />
+    // The wrapper (layout-neutral via display: contents) covers the entire search widget,
+    // including the advanced search toggle button, which lives outside the text input element.
+    // It is the reference for the outside-click check; do not stop propagation on the toggle
+    // click so other open toolbar popovers (e.g. the table Filter menu) close on window clicks.
+    <div ref={searchWidgetRef} className={searchWidgetContentsClass}>
+      <Popper
+        trigger={searchInput}
+        popper={advancedSearchForm}
+        isVisible={isAdvancedSearchOpen}
+        enableFlip={false}
+        appendTo={() => document.querySelector('#custom-advanced-search')!}
+        zIndex={1}
+      />
+    </div>
   )
 }
