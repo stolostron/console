@@ -834,7 +834,7 @@
   "Cluster list": "Cluster list",
   "Cluster name": "Cluster name",
   "Cluster namespace": "Cluster namespace",
-  "Cluster name {{name}} already exists. Choose a different name.": "Cluster name {{name}} already exists. Choose a different name.",
+  "Cluster name \"{{name}}\" already exists. Choose a different name.": "Cluster name \"{{name}}\" already exists. Choose a different name.",
   "cluster needs to be reviewed before updating": "cluster needs to be reviewed before updating",
   "Cluster network CIDR": "Cluster network CIDR",
   "Cluster network host prefix": "Cluster network host prefix",

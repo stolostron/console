@@ -29,7 +29,7 @@ export function useClusterNameUniquenessCheck(secret: SelectedSecret): {
           region,
         })
         const isTaken = response.body.total > 0
-        const error = isTaken ? t(`Cluster name {{name}} already exists. Choose a different name.`, name) : null
+        const error = isTaken ? t(`Cluster name "{{name}}" already exists. Choose a different name.`, name) : null
         setClusterNameValidation({ error, isFetching: false })
         return error
       } catch (err) {
