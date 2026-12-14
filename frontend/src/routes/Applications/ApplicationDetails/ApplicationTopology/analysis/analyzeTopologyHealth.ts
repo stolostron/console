@@ -225,7 +225,7 @@ export const createSuggestsHealth = (
   const { syncAlerts, appsetClusters, isAppSetPullModel, unhealthyClusterSet } = health
   const appSetApps = (appSet.specs.appSetApps as unknown[] | undefined) ?? []
   const hasApps = appSetApps.length !== 0
-  // const isCreating = Boolean(appSet.specs.isCreating)
+  const isCreating = Boolean(appSet.specs.isCreating)
   const appsFirstSeenAt = appSet.specs.appSetAppsFirstSeenAt as number | undefined
   const hasBadSync = syncAlerts.length > 0
   const hasIncompleteDeployments = unhealthyClusterSet.size > 0
@@ -234,7 +234,9 @@ export const createSuggestsHealth = (
   // Progressing overlay: no apps yet while still being created, Progressing-only sync,
   // or incomplete/bad sync in grace window
   const isCreatingProgressing =
-    !hasApps || onlyProgressingSync || (withinAppsGracePeriod && (hasBadSync || hasIncompleteDeployments))
+    (!hasApps && isCreating) ||
+    onlyProgressingSync ||
+    (withinAppsGracePeriod && (hasBadSync || hasIncompleteDeployments))
   // (!hasApps && isCreating) ||
   // onlyProgressingSync ||
   // (withinAppsGracePeriod && (hasBadSync || hasIncompleteDeployments))

@@ -108,6 +108,9 @@ const bulletCommandText = css`
   color: var(--pf-t--global--text--color--link--default);
   flex: 1;
   min-width: 0;
+  line-height: 1.2;
+  max-height: calc(3 * 1.2em);
+  overflow-y: auto;
 `
 
 /** Sorts alerts with major alerts first, then by severity status. */

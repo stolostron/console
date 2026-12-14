@@ -194,6 +194,26 @@ describe('analysis/utils', () => {
       expect(alerts[0].isMajor).toBe(true)
     })
 
+    it('shortens space- or comma-separated URL lists in error messages', () => {
+      const alerts: TopologyAlert[] = []
+      const filteredError = createFilteredError('duplicate clusters: [https://cluster-one https://cluster-two]', {
+        kind: 'Application',
+        reason: 'ApplicationValidationError',
+        otherErrors: [
+          {
+            message: 'duplicate clusters: [https://cluster-three, https://cluster-four]',
+            reason: 'ApplicationValidationError',
+            type: 'Error',
+          },
+        ],
+      })
+
+      createTopologyErrorAlert([], [], alerts, filteredError, t)
+
+      expect(alerts[0].description?.message).toBe('duplicate clusters: [https://cluster-one...]')
+      expect(alerts[0].description?.bullets?.[0].title).toBe('duplicate clusters: [https://cluster-three...]')
+    })
+
     it('includes namespace/name in the title when isUnique is true', () => {
       const alerts: TopologyAlert[] = []
       const filteredError = createFilteredError('unique failure', {

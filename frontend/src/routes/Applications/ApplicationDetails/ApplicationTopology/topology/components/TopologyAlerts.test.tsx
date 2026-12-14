@@ -143,6 +143,35 @@ describe('TopologyAlerts', () => {
     expect(onSyncResources).toHaveBeenCalledWith(node)
   })
 
+  it('renders command text at 8pt and scrolls after three lines', async () => {
+    const command = 'line one\nline two\nline three\nline four'
+    render(
+      <TopologyAlerts
+        alerts={[
+          createAlert({
+            description: {
+              message: 'Alert message',
+              bullets: [{ title: 'Command', command: command.split('\n') }],
+            },
+          }),
+        ]}
+        currentAlertsKey="command-scroll"
+      />
+    )
+
+    await act(async () => {
+      jest.advanceTimersByTime(150)
+    })
+
+    const commandText = screen.getByText((_, element) => element?.tagName === 'PRE' && element.textContent === command)
+    expect(commandText).toHaveStyle({
+      fontSize: '8pt',
+      lineHeight: '1.2',
+      maxHeight: 'calc(3 * 1.2em)',
+      overflowY: 'auto',
+    })
+  })
+
   it('sorts major alerts before non-major and red before yellow', async () => {
     const { container } = render(
       <TopologyAlerts

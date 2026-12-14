@@ -320,6 +320,11 @@ const getTopologyAlertId = (title: string, description: TopologyAlertDescription
   return `${title}::${description.message}`
 }
 
+const formatErrorMessage = (message: string): string =>
+  message.replace(/\[(https?:\/\/[^,\s\]]+(?:[,\s]+https?:\/\/[^,\s\]]+)+)\]/g, (_, list: string) => {
+    return `[${list.split(/[\s,]+/)[0]}...]`
+  })
+
 /**
  * Creates and pushes a topology alert from a resource condition error.
  */
@@ -347,13 +352,13 @@ export const createTopologyErrorAlert = (
   )
 
   const bullets: IBulletDescription[] = otherErrors.map((error) => ({
-    title: error.message,
+    title: formatErrorMessage(error.message),
     content: [],
   }))
   bullets.push(...suggestions)
 
   const description: TopologyAlertDescription = {
-    message: firstError.message,
+    message: formatErrorMessage(firstError.message),
     bullets: bullets.length > 0 ? bullets : undefined,
   }
 

@@ -66,6 +66,7 @@ export const analyzeTopologyAppSet = async (
     appsetErrors = extractConditionsErrors([appSet.specs.raw as IResourcesWithStatus], t)
 
     if (appsetErrors.length > 0) {
+      appSet.specs.isCreatingProgressing = false
       appsetErrors.forEach((appsetError) => {
         createSuggestsAppset(appSet, appsetError, alerts, t)
       })

@@ -1,6 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { t } from '~/lib/test-helpers'
-import type { Placement } from '~/resources'
+import type { GitOpsCluster, Placement } from '~/resources'
 import type { TopologyNode } from '../types'
 import { analyzeTopologyAppSet } from './analyzeTopologyAppSet'
 import type { TopologyAlert } from './utils'
@@ -86,6 +86,61 @@ describe('analyzeTopologyAppSet', () => {
     expect(alerts[0].description?.bullets?.[0].title).toContain(
       'Make sure the placement referenced in the ApplicationSet generator exists'
     )
+    expect(appSet.specs.pulse).toBe('red')
+  })
+
+  it('shows AppSet condition errors instead of the creation progressing overlay', async () => {
+    const alerts: TopologyAlert[] = []
+    const appSet = createAppSetNode({
+      specs: {
+        appSetApps: [],
+        isCreating: true,
+        raw: {
+          apiVersion: 'argoproj.io/v1alpha1',
+          kind: 'ApplicationSet',
+          metadata: { name: APPSET_NAME, namespace: NAMESPACE },
+          spec: {
+            generators: [],
+            template: { spec: { destination: { namespace: 'default' } } },
+          },
+          status: {
+            conditions: [
+              createCondition({
+                type: 'ErrorOccurred',
+                reason: 'ApplicationGenerationFromParamsError',
+                message: 'no clusterDecisionResources found',
+                status: 'True',
+              }),
+            ],
+          },
+        },
+      },
+    })
+    const gitOpsPlacementName = 'gitops-placement'
+    const placement: Placement = {
+      apiVersion: 'cluster.open-cluster-management.io/v1beta1',
+      kind: 'Placement',
+      metadata: { name: gitOpsPlacementName, namespace: NAMESPACE },
+      spec: {},
+    }
+    const gitOpsCluster: GitOpsCluster = {
+      apiVersion: 'apps.open-cluster-management.io/v1beta1',
+      kind: 'GitOpsCluster',
+      metadata: { name: 'gitops', namespace: NAMESPACE },
+      spec: {
+        argoServer: { argoNamespace: NAMESPACE },
+        placementRef: {
+          apiVersion: placement.apiVersion,
+          kind: placement.kind,
+          name: gitOpsPlacementName,
+        },
+      },
+    }
+
+    await analyzeTopologyAppSet(appSet, [appSet], alerts, t, [placement], 'local-cluster', [gitOpsCluster])
+
+    expect(appSet.specs.isCreatingProgressing).toBe(false)
+    expect(alerts.length).toBeGreaterThan(0)
     expect(appSet.specs.pulse).toBe('red')
   })
 
