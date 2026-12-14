@@ -1,0 +1,287 @@
+/* Copyright Contributors to the Open Cluster Management project */
+import Handlebars from 'handlebars'
+import jsyaml from 'js-yaml'
+import { generateSourceFromTemplate } from '../../../../../../components/TemplateEditor/utils/refresh-source-from-templates'
+import { toK8sDnsLabel, yamlDoubleQuoted } from '../controlData/ControlDataHelpers'
+import kubevirtStandaloneTemplate from './kubevirt-standalone-template.hbs'
+
+// Mirror CreateCluster.tsx helpers used by this template (`and` / `or` / `toK8sDnsLabel` /
+// `yamlDoubleQuoted`). Namespace fallback is inlined in the template (no custom
+// infraNamespace helper). SSH keys use double-quoted JSON scalars so newlines stay
+// escaped on one line (js-yaml dump folds >80-char keys into mis-indented blocks).
+// The standalone template is still unwired in CreateCluster; exercise the same
+// generateSourceFromTemplate path the TemplateEditor will use when it is wired.
+Handlebars.registerHelper('and', function (a, b) {
+  return a && b
+})
+Handlebars.registerHelper('or', (...args: unknown[]) => {
+  const values = args.slice(0, -1)
+  return values.some(Boolean)
+})
+Handlebars.registerHelper('toK8sDnsLabel', toK8sDnsLabel)
+Handlebars.registerHelper('yamlDoubleQuoted', yamlDoubleQuoted)
+
+describe('kubevirt-standalone-template', () => {
+  const template = Handlebars.compile(kubevirtStandaloneTemplate)
+
+  const baseContext = {
+    namespace: 'demo-sno',
+    clusterName: 'demo-sno',
+    pullSecret: '{"auths":{}}',
+    'ssh-publickey': 'ssh-rsa AAAAB3 demo',
+    showSecrets: true,
+    distributionVersion: '4.19.0',
+    ocpMajorMinor: '4.19',
+    goldenImagePvc: 'rhcos-golden-4.19',
+    baseDomain: 'apps.example.com',
+    controlPlaneReplicas: '1',
+    cpCores: '4',
+    cpMemory: '16',
+    cpDiskSize: '100',
+    cpStorageClass: 'ocs-storagecluster-ceph-rbd',
+    mastersSchedulable: true,
+    clusterNetworkCidr: '10.132.0.0/14',
+    serviceNetworkCidr: '172.31.0.0/16',
+    enableCCM: false,
+    enableCSI: false,
+    workerGroups: [],
+    includeKlusterletAddonConfig: false,
+  }
+
+  it('renders CAPOA pod-networking resources with CCM disabled', () => {
+    const yaml = template(baseContext)
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+
+    const kinds = docs.map((d) => d.kind)
+    expect(kinds).toEqual(
+      expect.arrayContaining([
+        'Namespace',
+        'Secret',
+        'Cluster',
+        'KubevirtCluster',
+        'KubevirtMachineTemplate',
+        'OpenshiftAssistedControlPlane',
+        'ManagedCluster',
+      ])
+    )
+    expect(kinds).not.toContain('MachineDeployment')
+
+    const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.config?.cloudControllerManager?.enabled).toBe(false)
+    expect(oacp?.spec?.config?.csiDriver?.enabled).toBe(false)
+    expect(oacp?.spec?.replicas).toBe(1)
+
+    const kvCluster = docs.find((d) => d.kind === 'KubevirtCluster')
+    expect(kvCluster?.spec?.infraClusterSecretRef).toBeUndefined()
+
+    const machine = docs.find((d) => d.kind === 'KubevirtMachineTemplate')
+    expect(machine?.spec?.template?.spec?.virtualMachineTemplate?.spec?.template?.spec?.networks?.[0]).toEqual({
+      name: 'default',
+      pod: {},
+    })
+  })
+
+  it('includes infra credentials and worker MachineDeployments when provided', () => {
+    const yaml = template({
+      ...baseContext,
+      kubeconfig: 'dummy-kubeconfig-contents',
+      externalInfraNamespace: 'kubevirt-vms',
+      enableCSI: true,
+      csiStorageClass: 'ocs-storagecluster-ceph-rbd',
+      workerGroups: [
+        {
+          workerGroupName: 'workers',
+          workerReplicas: '2',
+          workerCores: '4',
+          workerMemory: '8',
+          workerDiskSize: '100',
+          workerStorageClass: 'ocs-storagecluster-ceph-rbd',
+        },
+      ],
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    expect(docs.some((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')).toBe(true)
+    expect(docs.some((d) => d.kind === 'MachineDeployment')).toBe(true)
+    expect(docs.some((d) => d.kind === 'OpenshiftAssistedConfigTemplate')).toBe(true)
+
+    const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.config?.csiDriver).toEqual({
+      enabled: true,
+      infraStorageClass: 'ocs-storagecluster-ceph-rbd',
+    })
+
+    const workerOact = docs.find((d) => d.kind === 'OpenshiftAssistedConfigTemplate')
+    expect(workerOact?.spec?.template?.spec?.sshAuthorizedKey).toBe('ssh-rsa AAAAB3 demo')
+
+    const machines = docs.filter((d) => d.kind === 'KubevirtMachineTemplate')
+    for (const machine of machines) {
+      expect(machine.spec?.template?.spec?.virtualMachineTemplate?.metadata?.namespace).toBe('kubevirt-vms')
+      expect(
+        machine.spec?.template?.spec?.virtualMachineTemplate?.spec?.dataVolumeTemplates?.[0]?.spec?.source?.pvc
+      ).toEqual({
+        name: 'rhcos-golden-4.19',
+        namespace: 'kubevirt-vms',
+      })
+    }
+  })
+
+  it('does not emit infra credentials when kubeconfig is set without externalInfraNamespace', () => {
+    const yaml = template({
+      ...baseContext,
+      kubeconfig: 'dummy-kubeconfig-contents',
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    expect(docs.some((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')).toBe(false)
+  })
+
+  it('quotes storage class names that YAML would otherwise coerce', () => {
+    const yaml = template({
+      ...baseContext,
+      cpStorageClass: 'true',
+      workerGroups: [
+        {
+          workerGroupName: 'workers',
+          workerReplicas: '1',
+          workerCores: '4',
+          workerMemory: '8',
+          workerDiskSize: '100',
+          workerStorageClass: '123',
+        },
+      ],
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    const machines = docs.filter((d) => d.kind === 'KubevirtMachineTemplate')
+    const storageNames = machines.map(
+      (machine) =>
+        machine.spec?.template?.spec?.virtualMachineTemplate?.spec?.dataVolumeTemplates?.[0]?.spec?.storage
+          ?.storageClassName
+    )
+    expect(storageNames).toEqual(['true', '123'])
+    expect(typeof storageNames[0]).toBe('string')
+    expect(typeof storageNames[1]).toBe('string')
+  })
+
+  it('serializes multi-line SSH through generateSourceFromTemplate without deferred snippets', () => {
+    // Realistic RSA public key length (~380+); js-yaml dump would fold past lineWidth 80.
+    const longKey = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC7' + 'x'.repeat(340) + ' user@host # "quoted comment"'
+    expect(longKey.length).toBeGreaterThan(380)
+    const multiLineKey = `${longKey}\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherKey user2@host\n`
+    const expectedMultiLine = multiLineKey.replace(/\s+$/u, '')
+
+    // Connection replacements normally defer multiline values as snippet keys; literalTemplateValue
+    // keeps ssh-publickey as a raw string so yamlDoubleQuoted can serialize after escapeYAML.
+    const controlData = [
+      {
+        id: 'connection',
+        type: 'singleselect',
+        active: 'cred-1',
+        hasReplacements: true,
+        availableMap: {
+          'cred-1': {
+            replacements: {
+              'ssh-publickey': multiLineKey,
+            },
+          },
+        },
+      },
+      {
+        id: 'ssh-publickey',
+        type: 'textarea',
+        active: multiLineKey,
+        literalTemplateValue: true,
+      },
+      { id: 'namespace', type: 'text', active: 'demo-sno' },
+      { id: 'clusterName', type: 'text', active: 'demo-sno' },
+      { id: 'pullSecret', type: 'textarea', active: '{"auths":{}}' },
+      { id: 'showSecrets', type: 'hidden', active: true },
+      { id: 'distributionVersion', type: 'hidden', active: '4.19.0' },
+      { id: 'goldenImagePvc', type: 'text', active: 'rhcos-golden-4.19' },
+      { id: 'baseDomain', type: 'text', active: 'apps.example.com' },
+      { id: 'controlPlaneReplicas', type: 'hidden', active: '1' },
+      { id: 'cpCores', type: 'number', active: '4' },
+      { id: 'cpMemory', type: 'number', active: '16' },
+      { id: 'cpDiskSize', type: 'number', active: '100' },
+      { id: 'cpStorageClass', type: 'combobox', active: 'true' },
+      { id: 'mastersSchedulable', type: 'hidden', active: true },
+      { id: 'clusterNetworkCidr', type: 'text', active: '10.132.0.0/14' },
+      { id: 'serviceNetworkCidr', type: 'text', active: '172.31.0.0/16' },
+      { id: 'enableCCM', type: 'hidden', active: false },
+      { id: 'enableCSI', type: 'hidden', active: false },
+      { id: 'includeKlusterletAddonConfig', type: 'hidden', active: false },
+      {
+        id: 'workerGroups',
+        type: 'group',
+        active: [
+          [
+            { id: 'workerGroupName', type: 'text', active: 'workers' },
+            { id: 'workerReplicas', type: 'number', active: '1' },
+            { id: 'workerCores', type: 'number', active: '4' },
+            { id: 'workerMemory', type: 'number', active: '8' },
+            { id: 'workerDiskSize', type: 'number', active: '100' },
+            { id: 'workerStorageClass', type: 'combobox', active: '123' },
+          ],
+        ],
+      },
+    ]
+
+    const { templateYAML, templateObject } = generateSourceFromTemplate(template, controlData, [])
+    expect(templateYAML).not.toMatch(/____ssh-publickey/)
+    expect(templateYAML).toMatch(/sshAuthorizedKey:\s+"/)
+    expect(templateYAML).not.toMatch(/sshAuthorizedKey:\s+"[^"]*\n/)
+
+    type TemplateResource = { $raw?: Record<string, any> }
+    const parsed = templateObject as Record<string, TemplateResource[] | undefined>
+    const oacp = parsed.OpenshiftAssistedControlPlane?.[0]?.$raw
+    expect(oacp?.spec?.config?.sshAuthorizedKey).toBe(expectedMultiLine)
+    expect(oacp?.spec?.openshiftAssistedConfigSpec?.sshAuthorizedKey).toBe(expectedMultiLine)
+
+    const workerOact = parsed.OpenshiftAssistedConfigTemplate?.[0]?.$raw
+    expect(workerOact?.spec?.template?.spec?.sshAuthorizedKey).toBe(expectedMultiLine)
+
+    const machines = (parsed.KubevirtMachineTemplate || []).map((item) => item.$raw)
+    const storageNames = machines.map(
+      (machine) =>
+        machine?.spec?.template?.spec?.virtualMachineTemplate?.spec?.dataVolumeTemplates?.[0]?.spec?.storage
+          ?.storageClassName
+    )
+    expect(storageNames).toEqual(['true', '123'])
+  })
+
+  it('bounds worker deployment names to the 63-character Kubernetes label limit', () => {
+    const clusterName = 'a'.repeat(40)
+    const workerGroupName = 'b'.repeat(40)
+    const expected = toK8sDnsLabel(clusterName, workerGroupName)
+    expect(expected.length).toBeLessThanOrEqual(63)
+
+    const yaml = template({
+      ...baseContext,
+      clusterName,
+      workerGroups: [
+        {
+          workerGroupName,
+          workerReplicas: '1',
+          workerCores: '4',
+          workerMemory: '8',
+          workerDiskSize: '100',
+          workerStorageClass: 'ocs-storagecluster-ceph-rbd',
+        },
+      ],
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    const md = docs.find((d) => d.kind === 'MachineDeployment')
+    expect(md?.metadata?.name).toBe(expected)
+    expect(md?.spec?.selector?.matchLabels?.['cluster.x-k8s.io/deployment-name']).toBe(expected)
+    expect(md?.spec?.template?.metadata?.labels?.['cluster.x-k8s.io/deployment-name']).toBe(expected)
+    expect(md?.spec?.template?.spec?.bootstrap?.configRef?.name).toBe(expected)
+    expect(md?.spec?.template?.spec?.infrastructureRef?.name).toBe(expected)
+  })
+
+  it('marks ManagedCluster with a provisioner annotation import-controller will not rewrite', () => {
+    const docs = jsyaml.loadAll(template(baseContext)).filter(Boolean) as Record<string, any>[]
+    const managedCluster = docs.find((d) => d.kind === 'ManagedCluster')
+    expect(managedCluster?.metadata?.annotations?.['cluster.open-cluster-management.io/provisioner']).toBe(
+      'capoa-kubevirt'
+    )
+    expect(managedCluster?.metadata?.annotations?.['open-cluster-management/created-via']).toBeUndefined()
+  })
+})

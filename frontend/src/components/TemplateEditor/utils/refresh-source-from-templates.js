@@ -289,7 +289,11 @@ const addCodeSnippetsTemplateData = (mainTemplateData, replacements, controlMap)
 
               // need to make sure yaml indents line up
               // see below for more
-              if (new RegExp(/[\r\n]/).test(snippet)) {
+              // literalTemplateValue: keep the raw string so helpers like yamlDoubleQuoted can
+              // serialize it; deferred snippet keys would be quoted and never substituted.
+              if (controlMap[_id]?.literalTemplateValue) {
+                templateData[_id] = snippet
+              } else if (new RegExp(/[\r\n]/).test(snippet)) {
                 const snippetKey = `____${_id}-${idx}____`
                 if (encode || encodeData.includes(_id)) {
                   encodeInfo.push({

@@ -319,7 +319,8 @@ class ControlPanelFinish extends React.Component {
         break
       case 'custom':
         if (typeof summary === 'function') {
-          summaries = summary(control, i18n)
+          // Third arg is live initialized controlData (factory closures can be stale after clone).
+          summaries = summary(control, i18n, this.props.controlData)
         }
         break
     }
