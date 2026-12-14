@@ -38,7 +38,7 @@ export function useClusterNameUniquenessCheck(secret: SelectedSecret): {
         throw err
       }
     },
-    [secret.client_id, secret.client_secret]
+    [secret.client_id, secret.client_secret, t]
   )
   return { clusterNameValidation, checkClusterNameUniqueness }
 }
