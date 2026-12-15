@@ -34,7 +34,7 @@ export function MatchExpression(props: { labelValuesMap?: Record<string, string[
             label={t('Label')}
             path="key"
             required
-            onValueChange={(_value, item) => set(item as object, 'values', [])}
+            onValueChange={(_value, item) => set(item as object, 'values', [''])}
           />
         )}
       </div>
@@ -54,6 +54,12 @@ export function MatchExpression(props: { labelValuesMap?: Record<string, string[
               case 'Exists':
               case 'DoesNotExist':
                 set(item as object, 'values', undefined)
+                break
+              case 'In':
+              case 'NotIn':
+                if (!labelValuesMap && !(item as IExpression).values?.length) {
+                  set(item as object, 'values', [''])
+                }
                 break
             }
           }}

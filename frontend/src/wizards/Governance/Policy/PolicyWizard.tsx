@@ -495,7 +495,7 @@ export function PolicyWizardTemplates(props: { policies: IResource[] }) {
             path={`${selectorPath}.matchExpressions`}
             placeholder={t('Add expression')}
             collapsedContent={<MatchExpressionCollapsed />}
-            newValue={{ key: '', operator: 'In', values: [] }}
+            newValue={{ key: '', operator: 'In', values: [''] }}
             defaultCollapsed={editMode !== EditMode.Create}
             collapsedPlaceholder={t('Expand to edit')}
           >
