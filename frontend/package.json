@@ -199,7 +199,7 @@
     "sass": "1.109.0",
     "sass-loader": "13.3.3",
     "selfsigned": "^5.5.0",
-    "simple-git": "^4.1.0",
+    "simple-git": "^4.3.0",
     "stacktrace-js": "2.0.2",
     "storybook": "^8.6.19",
     "storybook-builder-rsbuild": "^1.0.3",
