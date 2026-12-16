@@ -168,7 +168,13 @@ describe('nodeStyle tests', () => {
     ).toBe('Application Set')
     expect(
       nodeStyleAPI.getNodeStyle(
-        { uid: 'u', name: 'as', namespace: 'ns', type: 'applicationset', specs: { appSetModelType: AppSetModelType.manifestPullModel } },
+        {
+          uid: 'u',
+          name: 'as',
+          namespace: 'ns',
+          type: 'applicationset',
+          specs: { appSetModelType: AppSetModelType.manifestPullModel },
+        },
         undefined
       ).label
     ).toBe('Manifest Pull Application Set')
@@ -182,8 +188,7 @@ describe('nodeStyle tests', () => {
           specs: { appSetModelType: AppSetModelType.manifestPushModel },
         },
         undefined
-      )
-        .label
+      ).label
     ).toBe('Manifest Push Application Set')
   })
 
