@@ -11,7 +11,12 @@ import {
   missingGitOpsClusterAlert,
   missingGitOpsClusterPlacementAlert,
 } from './createSuggestsPlacement'
-import { collectReferencedPlacements, extractConditionsErrors, setNodePulseForTypes } from './utils'
+import {
+  collectReferencedPlacements,
+  dedupErrorConditions,
+  extractConditionsErrors,
+  setNodePulseForTypes,
+} from './utils'
 
 /** Analyzes an ApplicationSet's Placement conditions and referenced Placement resources. */
 export const analyzeTopologyPlacement = (
@@ -85,11 +90,16 @@ export const analyzeTopologyPlacement = (
   /////////////////////////////////////////////
   if (!hasMissingGitOpsClusters && !hasMissingGitOpsClusterPlacement && !hasMissingAppSetPlacements) {
     if (gitOpsCluster) {
-      gitOpsClusterErrors = extractConditionsErrors([gitOpsCluster as IResourcesWithStatus], t)
-      gitOpsClusterErrors.forEach((error) => createSuggestsGitOpsCluster(gitOpsCluster, error, alerts, t))
+      gitOpsClusterErrors = dedupErrorConditions(extractConditionsErrors([gitOpsCluster as IResourcesWithStatus], t), {
+        consolidateByReason: true,
+      })
+      gitOpsClusterErrors.forEach((error) => createSuggestsGitOpsCluster(gitOpsCluster, appSet, error, alerts, t))
     }
     if (gitOpsClusterPlacement) {
-      gitOpsClusterPlacementErrors = extractConditionsErrors([gitOpsClusterPlacement as IResourcesWithStatus], t)
+      gitOpsClusterPlacementErrors = dedupErrorConditions(
+        extractConditionsErrors([gitOpsClusterPlacement as IResourcesWithStatus], t),
+        { consolidateByReason: true }
+      )
       gitOpsClusterPlacementErrors.forEach((error) =>
         createSuggestsGitOpsClusterPlacement(gitOpsClusterPlacement, error, alerts, t)
       )

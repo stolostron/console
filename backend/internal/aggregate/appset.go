@@ -213,7 +213,7 @@ func (h *Handler) appSetData(w http.ResponseWriter, r *http.Request, token strin
 		PlacementDecision:  placementDecision,
 		AppSetApps:         appSetApps,
 		AppStatusByNameMap: statusByName,
-		IsAppSetPullModel:  isArgoPullModel(appset),
+		IsAppSetPullModel:  isArgoPullModel(appset, appSetApps),
 	})
 }
 

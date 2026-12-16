@@ -2,6 +2,7 @@
 import type { TFunction } from 'i18next'
 import jsYaml from 'js-yaml'
 import stringSimilarity from 'string-similarity'
+import { createElement } from 'react'
 import { Trans } from '~/lib/acm-i18next'
 import { NavigationPath } from '~/NavigationPath'
 import type { GitOpsCluster, Placement } from '~/resources'
@@ -17,7 +18,11 @@ import {
 
 const BAD_PREDICATE_MESSAGE = 'No ManagedCluster matches any of the cluster predicate'
 const UNBOUND_CLUSTER_SETS_MESSAGE = 'None of ManagedClusterSets [] is bound to placement namespace'
+const OLD_GITOPS_CLUSTER_SECRET_MESSAGE = 'found existing non-ACM ArgoCD clusters secrets for cluster'
 const SIMILARITY_THRESHOLD = 0.7
+
+const hasOldGitopsClusterSecret = (message: string): boolean =>
+  message.toLowerCase().includes(OLD_GITOPS_CLUSTER_SECRET_MESSAGE.toLowerCase())
 
 const addAlert = (alerts: TopologyAlert[], alert: TopologyAlert): void => {
   if (!alerts.some((existingAlert) => existingAlert.id === alert.id)) {
@@ -75,28 +80,78 @@ export const missingGitOpsClusterAlert = (alerts: TopologyAlert[], t: TFunction)
 
 export const createSuggestsGitOpsCluster = (
   gitOpsCluster: GitOpsCluster,
+  appSetNode: TopologyNode,
   filteredError: IFilteredConditionError,
   alerts: TopologyAlert[],
   t: TFunction
 ): void => {
   const currentSpec = jsYaml.dump(gitOpsCluster.spec ?? {}, { indent: 2 }).split('\n')
   filteredError.errors.forEach((error) => {
-    createTopologyErrorAlert(
-      [
-        { title: t('Verify the Argo CD namespace and referenced Placement are valid.') },
-        { title: t('Current GitOpsCluster specification'), content: currentSpec },
-      ],
-      [
+    const { message } = error.firstError
+    const singleError = { ...filteredError, errors: [error] }
+
+    if (hasOldGitopsClusterSecret(message)) {
+      const suggestions = [
         {
-          label: t('View GitOpsClusters'),
-          type: TopologyAlertActionType.openUrl,
-          action: { url: NavigationPath.gitOps },
+          title: createElement(Trans, {
+            i18nKey:
+              'Agent Application Sets <bold>cannot</bold> exist in the same environment as Manifest Application Sets. If you would like to use the Manifest  model, you will need to delete the Agent Application Set secrets',
+            components: { bold: createElement('strong') },
+          }),
+          content: [],
         },
-      ],
-      alerts,
-      { ...filteredError, errors: [error] },
-      t
-    )
+        {
+          title: t('To list these secrets, login to your hub cluster and run this command:'),
+          command: ['oc get secrets -n openshift-gitops -l argocd.argoproj.io/secret-type=cluster --show-labels'],
+        },
+        {
+          title: t(
+            'You will need to delete the Application Sets that use these secrets. Then delete the secrets by logining into your hub cluster and running this command, then resynchronize the Application Set:'
+          ),
+          command: [
+            `oc get secrets -n openshift-gitops -l argocd.argoproj.io/secret-type=cluster -o json |
+  jq -r '.items[].metadata.name' |
+  while IFS= read -r secret; do
+    [ -n "$secret" ] && oc delete secret "$secret" -n openshift-gitops
+  done`,
+          ],
+        },
+        {
+          title: t('Manifest Pull Application Sets should continue to work.'),
+        },
+      ]
+
+      createTopologyErrorAlert(
+        suggestions,
+        [
+          {
+            label: t('Sync resources'),
+            type: TopologyAlertActionType.syncResources,
+            node: appSetNode,
+          },
+        ],
+        alerts,
+        singleError,
+        t
+      )
+    } else {
+      createTopologyErrorAlert(
+        [
+          { title: t('Verify the Argo CD namespace and referenced Placement are valid.') },
+          { title: t('Current GitOpsCluster specification'), content: currentSpec },
+        ],
+        [
+          {
+            label: t('View GitOpsClusters'),
+            type: TopologyAlertActionType.openUrl,
+            action: { url: NavigationPath.gitOps },
+          },
+        ],
+        alerts,
+        singleError,
+        t
+      )
+    }
   })
 }
 

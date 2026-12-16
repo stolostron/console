@@ -102,6 +102,35 @@ func TestArgoPushModelClustersNameOnlyRemote(t *testing.T) {
 	}
 }
 
+func TestArgoPushModelClustersAgentPrincipalProxyHint(t *testing.T) {
+	e := NewEngine(nil, nil, nil)
+	local := &Cluster{Name: "local-cluster"}
+	destination := map[string]any{
+		"name":   "in-cluster",
+		"server": argoAgentPrincipalResourceProxyURL + "?agentName=from-server",
+	}
+	cases := []struct {
+		name        string
+		status      string
+		wantCluster string
+	}{
+		{name: "agent name fallback", wantCluster: "from-server"},
+		{name: "status cluster takes precedence", status: "from-status", wantCluster: "from-status"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resource := map[string]any{"spec": map[string]any{"destination": destination}}
+			if tc.status != "" {
+				resource["status"] = map[string]any{"cluster": tc.status}
+			}
+			got := e.argoPushModelClusters([]map[string]any{resource}, local, nil)
+			if len(got) != 1 || got[0] != tc.wantCluster {
+				t.Fatalf("got %v want [%s]", got, tc.wantCluster)
+			}
+		})
+	}
+}
+
 func TestClustersMergesSources(t *testing.T) {
 	lister := MapLister{
 		"cluster.open-cluster-management.io/v1|ManagedCluster": {
@@ -196,6 +225,57 @@ func TestApplicationClustersPaths(t *testing.T) {
 	got := e.applicationClusters(pullSet, kindAppSet, nil, nil, local, clusters)
 	if len(got) != 2 {
 		t.Fatalf("pull %v", got)
+	}
+
+	agentPullSet := map[string]any{
+		"metadata": map[string]any{"name": "agent-set", "namespace": "argocd"},
+		"spec":     map[string]any{},
+	}
+	appSetKey := appSetMapKey("argocd", "agent-set")
+	e.appSetAppsMap = map[string][]map[string]any{
+		appSetKey: {{
+			"spec": map[string]any{"destination": map[string]any{
+				"server": argoAgentPrincipalResourceProxyURL + "?agentName=generated-agent",
+			}},
+		}},
+	}
+	e.pulledAppSetMap[appSetKey] = []map[string]any{{"cluster": "pulled-cluster"}}
+	got = e.applicationClusters(agentPullSet, kindAppSet, nil, nil, local, clusters)
+	if len(got) != 1 || got[0] != "pulled-cluster" {
+		t.Fatalf("agent pull model clusters = %v, want [pulled-cluster]", got)
+	}
+}
+
+func TestIsArgoPullModelAgentName(t *testing.T) {
+	cases := []struct {
+		name   string
+		server string
+		want   bool
+	}{
+		{name: "agent name", server: argoAgentPrincipalResourceProxyURL + "?agentName=remote", want: true},
+		{name: "missing agent name", server: argoAgentPrincipalResourceProxyURL},
+		{name: "empty agent name", server: argoAgentPrincipalResourceProxyURL + "?agentName="},
+		{name: "unrelated server", server: "https://example.com?agentName=remote"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			appSet := map[string]any{"spec": map[string]any{}}
+			resources := []map[string]any{{
+				"spec": map[string]any{"destination": map[string]any{"server": tc.server}},
+			}}
+			if got := isArgoPullModel(appSet, resources); got != tc.want {
+				t.Fatalf("isArgoPullModel() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	annotatedAppSet := map[string]any{"spec": map[string]any{
+		"template": map[string]any{"metadata": map[string]any{"annotations": map[string]any{
+			"apps.open-cluster-management.io/ocm-managed-cluster": "true",
+		}}},
+	}}
+	if !isArgoPullModel(annotatedAppSet, nil) {
+		t.Fatal("expected OCM annotation to identify pull model without child Applications")
 	}
 }
 

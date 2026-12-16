@@ -4,6 +4,7 @@ import type { TopologyNode } from '../types'
 import {
   createTopologyAlert,
   createTopologyErrorAlert,
+  dedupErrorConditions,
   extractConditionsErrors,
   filteredConditionErrors,
   isErrorCondition,
@@ -120,6 +121,40 @@ describe('analysis/utils', () => {
       const errors = extractConditionsErrors(resources, t)
       expect(errors).toHaveLength(2)
       expect(errors.map((error) => error.name).sort()).toEqual(['a1', 'a2'])
+    })
+  })
+
+  describe('dedupErrorConditions', () => {
+    it('keeps the first error for each reason when consolidation is disabled', () => {
+      const errors = [
+        createFilteredError('first failure', { name: 'app-1', reason: 'SyncFailed' }),
+        createFilteredError('duplicate failure', { name: 'app-2', reason: 'SyncFailed' }),
+        createFilteredError('other failure', { name: 'app-3', reason: 'ComparisonError' }),
+      ]
+
+      expect(dedupErrorConditions(errors, { consolidateByReason: false }).map((error) => error.name)).toEqual([
+        'app-1',
+        'app-3',
+      ])
+    })
+
+    it('consolidates errors by reason and uses the longest message when enabled', () => {
+      const shortError = createFilteredError('short message', { reason: 'ValidationError' })
+      const longError = createFilteredError('the longest validation error message', { reason: 'ValidationError' })
+      const errors = [
+        { ...shortError, errors: [...shortError.errors, ...longError.errors] },
+        createFilteredError('other failure', { reason: 'GenerationError' }),
+      ]
+
+      const result = dedupErrorConditions(errors, { consolidateByReason: true })
+
+      expect(result).toHaveLength(2)
+      expect(result[0].errors[0].firstError).toMatchObject({
+        reason: 'ValidationError',
+        message: 'the longest validation error message',
+      })
+      expect(result[0].errors[0].otherErrors).toEqual([])
+      expect(result[1].errors[0].firstError.reason).toBe('GenerationError')
     })
   })
 

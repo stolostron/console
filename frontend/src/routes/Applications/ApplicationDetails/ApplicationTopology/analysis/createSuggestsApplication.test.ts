@@ -58,7 +58,26 @@ describe('createSuggestsApplication', () => {
     expect(alerts[0].actions?.map((action) => action.type)).toContain(TopologyAlertActionType.launchArgo)
   })
 
-  it('shows namespace labeling guidance without a Sync resources action for push model', () => {
+  it('suggests resolving duplicate cluster names for InvalidSpecError application errors', () => {
+    const alerts: TopologyAlert[] = []
+    createSuggestsApplication(
+      createAppSetNode(),
+      createFilteredError(
+        'there are 2 clusters with the same name: [https://cluster-proxy-addon-user.multicluster-engine.svc.cluster.local:9092/weekly-managed.',
+        { kind: 'Application', reason: 'InvalidSpecError' }
+      ),
+      alerts,
+      t
+    )
+
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0].description?.bullets).toHaveLength(4)
+    expect(alerts[0].description?.bullets?.[1].title).toBe(
+      'To list these secrets, login to your hub cluster and run this command:'
+    )
+  })
+
+  it('shows namespace labeling guidance with a Sync resources action for push model', () => {
     const alerts: TopologyAlert[] = []
     const node = createAppSetNode({ specs: { isAppSetPullModel: false } })
     createSuggestsApplication(
@@ -80,7 +99,7 @@ describe('createSuggestsApplication', () => {
         "  oc label namespace 'demo' argocd.argoproj.io/managed-by=openshift-gitops",
       ],
     })
-    expect(alerts[0].actions).toEqual([])
+    expect(alerts[0].actions).toEqual([{ label: 'Sync resources', type: TopologyAlertActionType.syncResources, node }])
   })
 
   it('suggests labeling the denied namespace for OpenShift GitOps', () => {

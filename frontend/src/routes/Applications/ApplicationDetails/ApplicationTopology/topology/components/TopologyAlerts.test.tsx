@@ -143,7 +143,7 @@ describe('TopologyAlerts', () => {
     expect(onSyncResources).toHaveBeenCalledWith(node)
   })
 
-  it('renders command text at 8pt and scrolls after three lines', async () => {
+  it('renders command text at 9pt and scrolls after three lines', async () => {
     const command = 'line one\nline two\nline three\nline four'
     render(
       <TopologyAlerts
@@ -165,7 +165,7 @@ describe('TopologyAlerts', () => {
 
     const commandText = screen.getByText((_, element) => element?.tagName === 'PRE' && element.textContent === command)
     expect(commandText).toHaveStyle({
-      fontSize: '8pt',
+      fontSize: '9pt',
       lineHeight: '1.2',
       maxHeight: 'calc(3 * 1.2em)',
       overflowY: 'auto',

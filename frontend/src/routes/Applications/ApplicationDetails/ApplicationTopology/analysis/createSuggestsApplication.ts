@@ -9,7 +9,9 @@ import type { AppSetCluster, TopologyNode } from '../types'
 import type { IFilteredConditionError, TopologyAlert } from './analyzeTopology'
 import {
   createTopologyErrorAlert,
+  getDuplicateClusterNamesSuggestions,
   getGitOpsNamespaceLabelCommand,
+  isDuplicateClusterNamesError,
   isLoginEndpoint,
   TopologyAlertActionType,
 } from './utils'
@@ -143,10 +145,12 @@ export const createSuggestsApplication = (
   const applicationSet = node.specs.raw as ApplicationSet
 
   filteredError.errors.forEach((error) => {
-    const message = error.firstError.message
+    const { message, reason, type } = error.firstError
     const singleError = { ...filteredError, errors: [error] }
 
-    if (isAppPathDoesNotExistMessage(message)) {
+    if (isDuplicateClusterNamesError(reason || type, message)) {
+      createTopologyErrorAlert(getDuplicateClusterNamesSuggestions(t), [], alerts, singleError, t)
+    } else if (isAppPathDoesNotExistMessage(message)) {
       const currentYaml = jsYaml
         .dump(applicationSet.spec.template?.spec?.sources ?? applicationSet.spec.template?.spec?.source ?? {}, {
           indent: 2,
@@ -358,20 +362,22 @@ export const createSuggestsApplication = (
       ]
       createTopologyErrorAlert(
         suggestions,
-        node.specs.isAppSetPullModel === true
-          ? [
-              {
-                label: t('Sync resources'),
-                type: TopologyAlertActionType.syncResources,
-                node,
-              },
-              {
-                label: t('View documentation'),
-                type: TopologyAlertActionType.openUrl,
-                action: { url: DOC_LINKS.GITOPS_REGISTER },
-              },
-            ]
-          : [],
+        [
+          {
+            label: t('Sync resources'),
+            type: TopologyAlertActionType.syncResources,
+            node,
+          },
+          ...(node.specs.isAppSetPullModel === true
+            ? [
+                {
+                  label: t('View documentation'),
+                  type: TopologyAlertActionType.openUrl,
+                  action: { url: DOC_LINKS.GITOPS_REGISTER },
+                },
+              ]
+            : []),
+        ],
         alerts,
         forbiddenError,
         t

@@ -89,7 +89,7 @@ const bulletContent = css`
 
 const bulletContentYaml = css`
   font-family: Courier, monospace;
-  font-size: var(--pf-t--global--font--size--body--default);
+  font-size: 9pt;
   padding: 2px 8px 2px 16px;
   margin: 0;
   background-color: var(--pf-t--global--background--color--secondary--default);
@@ -100,7 +100,7 @@ const bulletContentYaml = css`
 
 const bulletCommandRow = css`
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--pf-t--global--spacer--sm);
 `
 
@@ -109,7 +109,7 @@ const bulletCommandText = css`
   flex: 1;
   min-width: 0;
   line-height: 1.2;
-  max-height: calc(3 * 1.2em);
+  max-height: calc(5 * 1.2em);
   overflow-y: auto;
 `
 
