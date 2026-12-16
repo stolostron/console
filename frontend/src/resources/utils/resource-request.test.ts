@@ -177,6 +177,22 @@ describe('updateResources', () => {
 })
 describe('deleteResources', () => {
   nockIgnoreApiPaths()
+  it('sends a uid precondition so delete matches the object that was created', async () => {
+    const resource = {
+      ...mockClusterCurator,
+      metadata: { ...mockClusterCurator.metadata, uid: 'created-uid' },
+    }
+    const path = getResourceNameApiPathTestHelper(resource)
+    const scope = nock(process.env.JEST_DEFAULT_HOST as string)
+      .delete(path, {
+        apiVersion: 'v1',
+        kind: 'DeleteOptions',
+        preconditions: { uid: 'created-uid' },
+      })
+      .reply(200, {})
+    await deleteResources([resource])
+    expect(scope.isDone()).toBe(true)
+  })
   it('catches error updating resource', async () => {
     nockDelete(mockClusterCurator, mockPatchedClusterCurator, 401)
     await expect(async () => {

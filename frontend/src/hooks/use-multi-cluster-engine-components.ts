@@ -4,6 +4,8 @@ import { fetchGet, getBackendUrl } from '~/resources/utils'
 interface MultiClusterEngineComponent {
   name: string
   enabled: boolean
+  /** Set for Standalone CAPOA+CAPK components when their deployments are Available. */
+  ready?: boolean
 }
 export const useMultiClusterEngineComponents = () => {
   const [components, setComponents] = useState<MultiClusterEngineComponent[]>([])

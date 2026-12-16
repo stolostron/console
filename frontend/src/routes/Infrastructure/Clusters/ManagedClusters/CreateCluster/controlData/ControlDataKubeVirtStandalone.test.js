@@ -1,11 +1,16 @@
 /* Copyright Contributors to the Open Cluster Management project */
 'use strict'
 
-import { render, screen } from '@testing-library/react'
+import { cloneElement } from 'react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { axe } from 'jest-axe'
 import i18next from 'i18next'
 import { getControlDataKubeVirtStandalone } from './ControlDataKubeVirtStandalone'
 import { reverseKubeVirtMachineStorageClass, setAvailableStorageClasses } from './ControlDataHelpers'
 import { getControlByID } from '../../../../../../lib/temptifly-utils'
+import { getMaxEnabledStepIndex } from '../../../../../../components/TemplateEditor/utils/controlPredicates'
+import { cloneControlData, initializeControls } from '../../../../../../components/TemplateEditor/utils/source-utils'
 import { useOperatorCatalog } from '../../../../../../lib/operator-catalog-utils'
 
 jest.mock('../../../../../../lib/operator-catalog-utils')
@@ -21,12 +26,178 @@ jest.mock('./ControlDataHelpers', () => {
 
 const t = i18next.t.bind(i18next)
 
+/** Group flat control data the way ControlPanel builds wizard steps, then attach controls. */
+const groupWizardSteps = (controlData) => {
+  const steps = []
+  let sections = []
+  let content = []
+  controlData.forEach((control) => {
+    if (control.type === 'step' || control.type === 'review') {
+      sections = []
+      content = []
+      steps.push({ title: control, sections })
+      return
+    }
+    if (control.type === 'section') {
+      content = []
+      sections.push({ title: control, content })
+      return
+    }
+    if (!sections.length) {
+      content = []
+      sections.push({ title: { type: 'section' }, content })
+    }
+    content.push(control)
+  })
+  steps.forEach((step) => {
+    step.controls = step.sections.flatMap((section) => section.content || [])
+  })
+  return steps
+}
+
 describe('getControlDataKubeVirtStandalone review wiring', () => {
   beforeEach(() => {
     useOperatorCatalog.mockReturnValue({ buildSearchUrl: jest.fn(() => '#') })
   })
 
   const getControlData = () => getControlDataKubeVirtStandalone(t, jest.fn(), null, {}, true)
+
+  it('shows the credential pull secret on cluster details without copying it into review', async () => {
+    const user = userEvent.setup()
+    const controlData = getControlData()
+    const pullSecret = getControlByID(controlData, 'pullSecret')
+    const pullSecretName = getControlByID(controlData, 'pullSecretName')
+    const baseDomain = getControlByID(controlData, 'baseDomain')
+    const pullSecretExceptions = () => {
+      const exceptions = []
+      pullSecret.validation(exceptions, controlData)
+      return exceptions
+    }
+    expect(controlData.indexOf(pullSecret)).toBeGreaterThan(controlData.indexOf(baseDomain))
+    expect(pullSecretName.type).toBe('hidden')
+    expect(pullSecretName.active).toBe('pull-secret')
+    expect(pullSecret.mustValidate).toBe(true)
+    expect(pullSecret.isComplete).toBe(false)
+    expect(pullSecret.literalTemplateValue).toBe(true)
+    expect(pullSecret.skipYAMLEscape).toBe(true)
+    expect(getControlByID(controlData, 'pullSecretIsNew').active).toBe(false)
+    expect(typeof pullSecret.validation).toBe('function')
+    expect(pullSecretExceptions()[0].text).toMatch(/infrastructure credential/)
+    expect(pullSecret.summary(pullSecret, t)).toEqual([{ term: 'Pull secret', desc: 'Not selected' }])
+
+    const view = render(
+      cloneElement(pullSecret.component, {
+        control: pullSecret,
+        controlData,
+        handleChange: jest.fn(),
+        i18n: t,
+      })
+    )
+    expect(await axe(view.container)).toHaveNoViolations()
+    expect(screen.getByText('Not selected')).toBeInTheDocument()
+    expect(screen.getByText('Select an infrastructure credential first')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByText(/auths/)).not.toBeInTheDocument()
+
+    const connection = getControlByID(controlData, 'connection')
+    connection.availableMap = { cred: { replacements: { pullSecret: '{\n  "auths": {}\n}' } } }
+    connection.active = 'cred'
+    connection.onSelect(connection, controlData)
+    expect(pullSecret.active).toBe('{"auths":{}}')
+    expect(getControlByID(controlData, 'pullSecretIsNew').active).toBe(false)
+    expect(pullSecretName.active).toBe('pull-secret')
+    expect(pullSecret.isComplete).toBe(true)
+    expect(pullSecretExceptions()).toEqual([])
+    for (const invalidJson of ['[]', 'null', '1', 'not-json']) {
+      pullSecret.active = invalidJson
+      expect(pullSecretExceptions()[0].text).toMatch(/JSON/)
+    }
+    pullSecret.active = '{"auths":{}}'
+    expect(pullSecretExceptions()).toEqual([])
+    view.rerender(
+      cloneElement(pullSecret.component, {
+        control: pullSecret,
+        controlData,
+        handleChange: jest.fn(),
+        i18n: t,
+      })
+    )
+    expect(screen.getByText('pull-secret')).toBeInTheDocument()
+    expect(screen.getByText('From cred')).toBeInTheDocument()
+    expect(pullSecret.summary(pullSecret, t)).toEqual([{ term: 'Pull secret', desc: 'pull-secret' }])
+
+    await user.click(screen.getByRole('button', { name: 'Change' }))
+    expect(screen.getByRole('button', { name: 'Done' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('radio', { name: 'Use existing secret' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Add new secret' })).toBeInTheDocument()
+    const existingSecretToggle = screen.getByRole('button', { name: 'Existing pull secret' })
+    expect(existingSecretToggle).toHaveTextContent('pull-secret')
+    expect(existingSecretToggle).toHaveTextContent('From cred')
+    expect(within(document.getElementById('pull-change-panel')).getByRole('separator')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Search pull secrets')).not.toBeInTheDocument()
+    expect(screen.queryByText(/auths/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'Add new secret' }))
+    expect(screen.getByText('New pull secret')).toBeInTheDocument()
+    expect(screen.getByText('New secret')).toBeInTheDocument()
+    expect(screen.getByText('Enter a name for the new pull secret.')).toBeInTheDocument()
+    expect(pullSecretExceptions()[0].text).toMatch(/name for the new pull secret/)
+    expect(pullSecret.isComplete).toBe(false)
+
+    await user.type(screen.getByPlaceholderText('Enter a secret name'), 'Bad_Name')
+    expect(screen.getByText('Use lowercase letters, numbers, or hyphens for the secret name.')).toBeInTheDocument()
+    expect(pullSecretExceptions()[0].text).toMatch(/lowercase/)
+
+    await user.clear(screen.getByPlaceholderText('Enter a secret name'))
+    await user.type(screen.getByPlaceholderText('Enter a secret name'), 'cluster-pull')
+    const jsonInput = screen.getByPlaceholderText('Paste pull secret JSON')
+    await user.click(jsonInput)
+    await user.paste('not-json')
+    expect(screen.getByText('Enter valid pull secret JSON.')).toBeInTheDocument()
+    expect(pullSecretExceptions()[0].text).toMatch(/JSON/)
+
+    await user.clear(jsonInput)
+    const prettyPullSecret =
+      '{\n  "auths": {\n    "registry.example.com": {\n      "email": "o\'brien@example.com"\n    }\n  }\n}'
+    await user.paste(prettyPullSecret)
+    expect(pullSecretExceptions()).toEqual([])
+    expect(pullSecret.isComplete).toBe(true)
+    expect(pullSecret.active).toBe(
+      JSON.stringify({ auths: { 'registry.example.com': { email: "o'brien@example.com" } } })
+    )
+    expect(jsonInput).toHaveValue(prettyPullSecret)
+
+    await user.clear(jsonInput)
+    const barePullSecret = '{"quay.io":{"auth":"dG9rZW4="}}'
+    await user.paste(barePullSecret)
+    expect(pullSecretExceptions()).toEqual([])
+    expect(pullSecret.active).toBe(JSON.stringify({ auths: { 'quay.io': { auth: 'dG9rZW4=' } } }))
+    expect(jsonInput).toHaveValue(barePullSecret)
+    expect(pullSecretName.active).toBe('cluster-pull')
+    expect(getControlByID(controlData, 'pullSecretIsNew').active).toBe(true)
+    expect(pullSecret.summary(pullSecret, t)).toEqual([{ term: 'Pull secret', desc: 'cluster-pull' }])
+    expect(pullSecret.summary(pullSecret, t)[0].desc).not.toContain('auths')
+
+    connection.availableMap.other = { replacements: { pullSecret: '{"auths":{"registry":{}}}' } }
+    connection.active = 'other'
+    connection.onSelect(connection, controlData)
+    expect(pullSecret.pullSecretSource).toBe('existing')
+    expect(pullSecret.active).toBe('{"auths":{"registry":{}}}')
+    expect(pullSecretName.active).toBe('pull-secret')
+    expect(pullSecret.isComplete).toBe(true)
+    expect(getControlByID(controlData, 'pullSecretIsNew').active).toBe(false)
+    view.rerender(
+      cloneElement(pullSecret.component, {
+        control: pullSecret,
+        controlData,
+        handleChange: jest.fn(),
+        i18n: t,
+      })
+    )
+    expect(screen.getByText('From other')).toBeInTheDocument()
+    expect(screen.queryByText('cluster-pull')).not.toBeInTheDocument()
+    expect(screen.queryByText(/auths/)).not.toBeInTheDocument()
+  })
 
   it('opts into strict wizard gating, key/value labels, and ranked storage classes', () => {
     const controlData = getControlData()
@@ -41,6 +212,25 @@ describe('getControlDataKubeVirtStandalone review wiring', () => {
     )
     expect(workerStorageClass.rankStorageClasses).toBe(true)
     expect(workerStorageClass.reverse).toBe(reverseKubeVirtMachineStorageClass)
+  })
+
+  it('keeps later steps disabled until cluster details and the pull secret are complete', () => {
+    const controlData = getControlData()
+    const steps = groupWizardSteps(controlData)
+    const strict = { validateRequiredFields: true }
+    expect(getMaxEnabledStepIndex(steps, strict)).toBe(0)
+
+    const details = steps[0].controls
+    details.forEach((control) => {
+      if (control.validation?.required && (control.active === undefined || control.active === '')) {
+        control.active = control.id === 'baseDomain' ? 'apps.example.com' : 'demo'
+      }
+    })
+    const pullSecret = details.find((control) => control.id === 'pullSecret')
+    expect(getMaxEnabledStepIndex(steps, strict)).toBe(0)
+
+    pullSecret.isComplete = true
+    expect(getMaxEnabledStepIndex(steps, strict)).toBeGreaterThan(0)
   })
 
   it('ranks and preselects storage classes when rankStorageClasses is set', () => {
@@ -154,6 +344,87 @@ describe('getControlDataKubeVirtStandalone review wiring', () => {
     const controlData = getControlData()
     expect(getControlByID(controlData, 'controlPlaneTopology').name).toBe('Control plane configuration')
     expect(getControlByID(controlData, 'networkingMode').name).toBe('Networking mode')
+  })
+
+  it('rejects infra-cluster-credentials only when external infrastructure credentials are emitted', async () => {
+    const user = userEvent.setup()
+    const controlData = getControlData()
+    const pullSecret = getControlByID(controlData, 'pullSecret')
+    const connection = getControlByID(controlData, 'connection')
+    const replacements = {
+      pullSecret: '{"auths":{}}',
+      kubeconfig: 'apiVersion: v1',
+      externalInfraNamespace: 'vms',
+    }
+    connection.availableMap = { cred: { replacements } }
+    connection.active = 'cred'
+    connection.onSelect(connection, controlData)
+
+    pullSecret.pullSecretSource = 'new'
+    pullSecret.newPullSecretJson = '{"auths":{}}'
+    const validate = (name) => {
+      pullSecret.pullSecretNameDraft = name
+      const exceptions = []
+      pullSecret.validation(exceptions, controlData)
+      return exceptions
+    }
+
+    expect(validate('pull-secret')).toEqual([])
+    expect(validate('infra-cluster-credentials')[0].text).toMatch(/reserved/)
+
+    delete replacements.externalInfraNamespace
+    expect(validate('infra-cluster-credentials')).toEqual([])
+
+    replacements.externalInfraNamespace = 'vms'
+    pullSecret.pullSecretNameDraft = 'infra-cluster-credentials'
+    render(
+      cloneElement(pullSecret.component, {
+        control: pullSecret,
+        controlData,
+        handleChange: jest.fn(),
+        i18n: t,
+      })
+    )
+    await user.click(screen.getByRole('button', { name: 'Change' }))
+    expect(screen.getByText(/Secret name "infra-cluster-credentials" is reserved/)).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Enter a secret name')).toBeInvalid()
+  })
+
+  it('rejects infra-cluster-credentials on initialized controls for an external credential', () => {
+    const factory = getControlData()
+    const liveControls = initializeControls(
+      cloneControlData(factory),
+      { forceUpdate() {}, currentData: () => [] },
+      () => {},
+      t
+    )
+    const connection = getControlByID(liveControls, 'connection')
+    connection.availableMap = {
+      cred: {
+        replacements: {
+          pullSecret: '{"auths":{}}',
+          kubeconfig: 'apiVersion: v1',
+          externalInfraNamespace: 'vms',
+        },
+      },
+    }
+    connection.active = 'cred'
+    const pullSecret = getControlByID(liveControls, 'pullSecret')
+    pullSecret.sourceCredential = 'cred'
+    pullSecret.pullSecretSource = 'new'
+    pullSecret.newPullSecretJson = '{"auths":{}}'
+
+    expect(getControlByID(factory, 'connection').active).toBeFalsy()
+
+    const validate = (name) => {
+      pullSecret.pullSecretNameDraft = name
+      const exceptions = []
+      pullSecret.validation(exceptions, liveControls)
+      return exceptions
+    }
+
+    expect(validate('infra-cluster-credentials')[0].text).toMatch(/reserved/)
+    expect(validate('pull-secret')).toEqual([])
   })
 
   it('rejects reserved worker group name controlplane', () => {
@@ -295,20 +566,43 @@ describe('getControlDataKubeVirtStandalone review wiring', () => {
     expect(rows[0].desc).toMatch(/12/)
   })
 
+  it('explains the current standalone feature limits', () => {
+    const alert = getControlByID(getControlData(), 'capoa-preview-alert')
+    render(alert.component)
+    expect(screen.getByText('Technology preview')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Standalone OpenShift on OpenShift Virtualization uses Cluster API (CAPOA and CAPK) with pod networking. Cloud controller manager and load balancer services are not enabled in this wizard. KubeVirt CSI stays disabled until volume expansion support is verified.'
+      )
+    ).toBeInTheDocument()
+  })
+
   it('updates control plane topology replicas and mastersSchedulable', () => {
     const controlData = getControlData()
     const topology = getControlByID(controlData, 'controlPlaneTopology')
     const replicas = getControlByID(controlData, 'controlPlaneReplicas')
     const mastersSchedulable = getControlByID(controlData, 'mastersSchedulable')
 
+    const workerGroups = getControlByID(controlData, 'workerGroups')
+    const preset = [{ id: 'workerGroupName', active: 'compute' }]
+    workerGroups.active = [preset]
+
     topology.active = 'sno'
     topology.onSelect(topology, controlData)
     expect(replicas.active).toBe('1')
     expect(mastersSchedulable.active).toBe(true)
+    expect(workerGroups.active).toEqual([])
+    expect(workerGroups.hidden(workerGroups, controlData)).toBe(true)
+
+    // A second single-node selection must not replace the stashed groups with the empty list.
+    topology.onSelect(topology, controlData)
 
     topology.active = 'ha'
     topology.onSelect(topology, controlData)
     expect(replicas.active).toBe('3')
+    expect(workerGroups.active).toEqual([preset])
+    expect(workerGroups.stashedActive).toBeUndefined()
+    expect(workerGroups.hidden(workerGroups, controlData)).toBe(false)
   })
 
   it('rejects invalid DNS and duplicate worker group names', () => {
@@ -396,6 +690,12 @@ describe('getControlDataKubeVirtStandalone review wiring', () => {
     expect(emptyMessage.hidden({}, [{ id: 'workerGroups', active: [[{ id: 'workerGroupName', active: 'a' }]] }])).toBe(
       true
     )
+    expect(
+      emptyMessage.hidden({}, [
+        { id: 'controlPlaneTopology', active: 'sno' },
+        { id: 'workerGroups', active: [] },
+      ])
+    ).toBe(true)
   })
 
   it('uses worker group name in the section subtitle when present', () => {

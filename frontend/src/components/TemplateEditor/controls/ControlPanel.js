@@ -313,14 +313,16 @@ class ControlPanel extends React.Component {
   }
 
   renderGroup(control, grpId = '') {
-    const { id, active = [], hidden, prompts, startWithNone } = control
+    const { id, active = [], prompts, startWithNone } = control
     active.forEach((controlData) => {
       controlData.forEach((ctrl) => {
         ctrl.group = control
         ctrl.groupControlData = controlData
       })
     })
-    const isHidden = typeof hidden === 'function' ? hidden() : hidden
+    if (this.isHidden(control, this.props.controlData)) {
+      return null
+    }
     // shows add button only when no mappings and startWithNone is true
     if (startWithNone && active.length === 0) {
       return (
@@ -332,32 +334,30 @@ class ControlPanel extends React.Component {
       )
     }
     return (
-      !isHidden && (
-        <React.Fragment key={id}>
-          {active.map((controlData, inx) => {
-            const groupId = inx > 0 ? `${grpId}grp${inx}` : ''
+      <React.Fragment key={id}>
+        {active.map((controlData, inx) => {
+          const groupId = inx > 0 ? `${grpId}grp${inx}` : ''
 
-            const card = controlData.find(({ type }) => type === 'cards')
-            const groupType = card && Array.isArray(card.active) ? card.active.join() : 'general'
-            const showDelete = this.canDeleteGroup(control, inx)
-            const section = controlData.find(({ type }) => type === 'section')
-            if (section) {
-              section.headerAction =
-                showDelete && prompts?.deleteLabel ? this.renderDeleteGroupButton(control, inx) : undefined
-            }
+          const card = controlData.find(({ type }) => type === 'cards')
+          const groupType = card && Array.isArray(card.active) ? card.active.join() : 'general'
+          const showDelete = this.canDeleteGroup(control, inx)
+          const section = controlData.find(({ type }) => type === 'section')
+          if (section) {
+            section.headerAction =
+              showDelete && prompts?.deleteLabel ? this.renderDeleteGroupButton(control, inx) : undefined
+          }
 
-            return (
-              <React.Fragment key={`${controlData[0].id}Group${inx}`}>
-                <div className="creation-view-group-container" key={groupType}>
-                  {showDelete && !prompts?.deleteLabel && this.renderDeleteGroupButton(control, inx)}
-                  {this.renderGroupControlSections(controlData, inx, groupId)}
-                </div>
-                {prompts && prompts.addPrompt && active.length - 1 === inx && this.renderAddGroupButton(control)}
-              </React.Fragment>
-            )
-          })}
-        </React.Fragment>
-      )
+          return (
+            <React.Fragment key={`${controlData[0].id}Group${inx}`}>
+              <div className="creation-view-group-container" key={groupType}>
+                {showDelete && !prompts?.deleteLabel && this.renderDeleteGroupButton(control, inx)}
+                {this.renderGroupControlSections(controlData, inx, groupId)}
+              </div>
+              {prompts && prompts.addPrompt && active.length - 1 === inx && this.renderAddGroupButton(control)}
+            </React.Fragment>
+          )
+        })}
+      </React.Fragment>
     )
   }
 

@@ -27,7 +27,16 @@ export const generateSourceFromTemplate = (template, controlData, otherYAMLTabs)
   const replacements = []
   const controlMap = {}
   const templateData = generateTemplateData(controlData, replacements, controlMap)
+  // escapeYAML strips apostrophes so they cannot break single-quoted scalars.
+  // Controls that render inside a literal block keep their original characters.
+  const preservedYAML = {}
+  Object.entries(controlMap).forEach(([id, control]) => {
+    if (control?.skipYAMLEscape && typeof templateData[id] === 'string') {
+      preservedYAML[id] = templateData[id]
+    }
+  })
   escapeYAML(templateData)
+  Object.assign(templateData, preservedYAML)
 
   /////////////////////////////////////////////////////////
   // add replacements to templateData
@@ -276,6 +285,11 @@ const addCodeSnippetsTemplateData = (mainTemplateData, replacements, controlMap)
           const { replacements: _replacements } = availableMap[key] || { replacements: {} }
 
           Object.entries(_replacements).forEach(([_id, partial = {}]) => {
+            // A new pull secret owns templateData[_id]. An empty active must not fall
+            // back to the credential replacement or replace control.active with an array.
+            if (controlMap[_id]?.pullSecretSource === 'new') {
+              return
+            }
             const { template: _template, encode, newTab } = partial
             partial = _template || (templateData[_id] ? templateData[_id] : partial)
             const typeOf = typeof partial

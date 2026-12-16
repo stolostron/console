@@ -3,7 +3,7 @@ import { css } from '@emotion/css'
 import { PageSection } from '@patternfly/react-core'
 import { Modal, ModalVariant } from '@patternfly/react-core/deprecated'
 import Handlebars from 'handlebars'
-import { cloneDeep, get, keyBy, set } from 'lodash'
+import { cloneDeep, get, keyBy } from 'lodash'
 import 'monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution.js'
 import 'monaco-editor/esm/vs/editor/editor.all.js'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -36,10 +36,12 @@ import {
   toK8sDnsLabel,
   yamlDoubleQuoted,
 } from './controlData/ControlDataHelpers'
+import { stampClusterSecretLabels } from './stampClusterSecretLabels'
 import aiTemplate from './templates/assisted-installer/ai-template.hbs'
 import cimTemplate from './templates/assisted-installer/cim-template.hbs'
 import hypershiftTemplate from './templates/assisted-installer/hypershift-template.hbs'
 import kubevirtTemplate from './templates/kubevirt-template.hbs'
+import kubevirtStandaloneTemplate from './templates/kubevirt-standalone-template.hbs'
 import nutanixAiTemplate from './templates/assisted-installer/nutanix-ai-template.hbs'
 import nutanixCimTemplate from './templates/assisted-installer/nutanix-cim-template.hbs'
 import clusterCuratorTemplate from './templates/cluster-curator.hbs'
@@ -55,6 +57,7 @@ import {
   ClusterInfrastructureType,
   getCredentialsTypeForClusterInfrastructureType,
   HostInventoryInfrastructureType,
+  KubeVirtInfrastructureType,
 } from '../ClusterInfrastructureType'
 import { useAllClusters } from '../components/useAllClusters'
 import getControlDataAI from './controlData/ControlDataAI'
@@ -64,6 +67,7 @@ import getControlDataCIM from './controlData/ControlDataCIM'
 import getControlDataGCP from './controlData/ControlDataGCP'
 import getControlDataHypershift from './controlData/ControlDataHypershift'
 import { getControlDataKubeVirt } from './controlData/ControlDataKubeVirt'
+import { getControlDataKubeVirtStandalone } from './controlData/ControlDataKubeVirtStandalone'
 import getControlDataOST from './controlData/ControlDataOST'
 import getControlDataVMW from './controlData/ControlDataVMW'
 import { useLocalHubName } from '../../../../../hooks/use-local-hub'
@@ -257,7 +261,7 @@ export default function CreateCluster(props: { infrastructureType: ClusterInfras
     if (resourceJSON) {
       const { createResources } = resourceJSON
       const map = keyBy(createResources, 'kind')
-      const cluster = map?.ClusterDeployment || map?.HostedCluster
+      const cluster = map?.ClusterDeployment || map?.HostedCluster || map?.Cluster
       const clusterName = cluster?.metadata?.name
       const clusterNamespace = cluster?.metadata?.namespace ?? 'clusters'
 
@@ -284,26 +288,8 @@ export default function CreateCluster(props: { infrastructureType: ClusterInfras
         const clusterCurator = createResources.find((resource) => isClusterCurator(resource)) as ClusterCurator
         const automationCredentials = createResources.filter((resource) => isAutomationCredential(resource)) as Secret[]
 
-        // add source labels to secrets, add backup labels
         createResources.forEach((resource) => {
-          if (resource.kind === 'Secret') {
-            set(resource, 'metadata.labels["cluster.open-cluster-management.io/backup"]', 'cluster')
-            const resourceName = resource?.metadata?.name
-
-            // install-config is not copied; toweraccess secrets already include these labels
-            if (resourceName && !(resourceName.includes('install-config') || resourceName.includes('toweraccess-'))) {
-              set(
-                resource,
-                'metadata.labels["cluster.open-cluster-management.io/copiedFromNamespace"]',
-                selectedConnection?.metadata.namespace!
-              )
-              set(
-                resource,
-                'metadata.labels["cluster.open-cluster-management.io/copiedFromSecretName"]',
-                selectedConnection?.metadata.name!
-              )
-            }
-          }
+          stampClusterSecretLabels(resource, selectedConnection)
         })
 
         const progressMessage = inProgressMsg ? [inProgressMsg] : []
@@ -488,9 +474,13 @@ export default function CreateCluster(props: { infrastructureType: ClusterInfras
                 const { createResources } = resourceJSON
                 const map = keyBy(createResources, 'kind')
                 const clusterName =
-                  get(map, 'ClusterDeployment.metadata.name') || get(map, 'HostedCluster.metadata.name')
+                  get(map, 'ClusterDeployment.metadata.name') ||
+                  get(map, 'HostedCluster.metadata.name') ||
+                  get(map, 'Cluster.metadata.name')
                 const clusterNamespace =
-                  get(map, 'ClusterDeployment.metadata.namespace') || get(map, 'HostedCluster.metadata.name')
+                  get(map, 'ClusterDeployment.metadata.namespace') ||
+                  get(map, 'HostedCluster.metadata.name') ||
+                  get(map, 'Cluster.metadata.namespace')
                 const isAssistedFlow = map.InfraEnv
                 void createResource(resourceJSON, true, t('Saving cluster draft...'), t('Cluster draft saved')).then(
                   (status) => {
@@ -543,6 +533,7 @@ export default function CreateCluster(props: { infrastructureType: ClusterInfras
   }, [infrastructureType, isInfraEnvAvailable, t])
 
   let controlData: any[] = []
+  let wizardTitle: string | undefined
   const breadcrumbs = [
     { text: t('Clusters'), to: NavigationPath.clusters },
     { text: t('Infrastructure'), to: NavigationPath.createCluster },
@@ -644,6 +635,14 @@ export default function CreateCluster(props: { infrastructureType: ClusterInfras
       )
       breadcrumbs.push(controlPlaneBreadCrumbKubeVirt)
       break
+    case KubeVirtInfrastructureType.Standalone:
+      template = Handlebars.compile(kubevirtStandaloneTemplate)
+      controlData = getControlDataKubeVirtStandalone(t, handleModalToggle, <Warning />, localCluster, isACMAvailable)
+      breadcrumbs.push(controlPlaneBreadCrumbKubeVirt)
+      wizardTitle = t('Control plane type - {{hcType}}', {
+        hcType: t('OpenShift Virtualization - standalone'),
+      })
+      break
   }
 
   breadcrumbs.push({ text: t('page.header.create-cluster'), to: NavigationPath.emptyPath })
@@ -703,6 +702,7 @@ export default function CreateCluster(props: { infrastructureType: ClusterInfras
                 </Modal>
                 <TemplateEditor
                   wizardClassName={wizardBody}
+                  wizardTitle={wizardTitle}
                   type={'cluster'}
                   title={t('Cluster YAML')}
                   monacoEditor={<MonacoEditor />}

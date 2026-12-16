@@ -78,6 +78,28 @@ describe('ControlPanelWizard required-field gating', () => {
         )
       ).toBe(3)
     })
+
+    it('with validateRequiredFields stops on a child mustValidate control that is not complete', () => {
+      expect(
+        getMaxEnabledStepIndex(
+          [
+            step('details', [{ id: 'pullSecret', mustValidate: true, isComplete: false }]),
+            step('workers', []),
+            step('network', []),
+          ],
+          strict
+        )
+      ).toBe(0)
+    })
+
+    it('with validateRequiredFields unlocks when the child mustValidate control is complete', () => {
+      expect(
+        getMaxEnabledStepIndex(
+          [step('details', [{ id: 'pullSecret', mustValidate: true, isComplete: true }]), step('workers', [])],
+          strict
+        )
+      ).toBe(3)
+    })
   })
 
   describe('isRequiredValueMissing', () => {
@@ -219,6 +241,23 @@ describe('ControlPanelWizard required-field gating', () => {
             ],
           },
         ])
+      ).toBe(false)
+    })
+
+    it('blocks on mustValidate controls that are not complete without setting an exception', () => {
+      expect(hasIncompleteRequiredControls([{ id: 'pullSecret', mustValidate: true, isComplete: false }])).toBe(true)
+      expect(hasIncompleteRequiredControls([{ id: 'pullSecret', mustValidate: true, isComplete: true }])).toBe(false)
+      expect(
+        hasIncompleteRequiredControls([
+          {
+            id: 'workerGroups',
+            type: 'group',
+            active: [[{ id: 'hosts', mustValidate: true, isComplete: false }]],
+          },
+        ])
+      ).toBe(true)
+      expect(
+        hasIncompleteRequiredControls([{ id: 'pullSecret', mustValidate: true, isComplete: false, hidden: true }])
       ).toBe(false)
     })
 

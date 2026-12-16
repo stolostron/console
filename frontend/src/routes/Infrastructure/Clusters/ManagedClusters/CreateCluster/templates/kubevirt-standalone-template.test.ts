@@ -28,6 +28,7 @@ describe('kubevirt-standalone-template', () => {
     namespace: 'demo-sno',
     clusterName: 'demo-sno',
     pullSecret: '{"auths":{}}',
+    pullSecretName: 'pull-secret',
     'ssh-publickey': 'ssh-rsa AAAAB3 demo',
     showSecrets: true,
     distributionVersion: '4.19.0',
@@ -193,6 +194,7 @@ describe('kubevirt-standalone-template', () => {
       { id: 'namespace', type: 'text', active: 'demo-sno' },
       { id: 'clusterName', type: 'text', active: 'demo-sno' },
       { id: 'pullSecret', type: 'textarea', active: '{"auths":{}}' },
+      { id: 'pullSecretName', type: 'hidden', active: 'pull-secret' },
       { id: 'showSecrets', type: 'hidden', active: true },
       { id: 'distributionVersion', type: 'hidden', active: '4.19.0' },
       { id: 'goldenImagePvc', type: 'text', active: 'rhcos-golden-4.19' },
@@ -276,12 +278,162 @@ describe('kubevirt-standalone-template', () => {
     expect(md?.spec?.template?.spec?.infrastructureRef?.name).toBe(expected)
   })
 
+  it('uses the chosen pull secret name on the Secret and every pullSecretRef', () => {
+    const yaml = template({
+      ...baseContext,
+      pullSecretName: 'cluster-pull',
+      workerGroups: [
+        {
+          workerGroupName: 'workers',
+          workerReplicas: '1',
+          workerCores: '4',
+          workerMemory: '8',
+          workerDiskSize: '100',
+          workerStorageClass: 'ocs-storagecluster-ceph-rbd',
+        },
+      ],
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    const pullSecret = docs.find((d) => d.kind === 'Secret' && d.type === 'kubernetes.io/dockerconfigjson')
+    expect(pullSecret?.metadata?.name).toBe('cluster-pull')
+
+    const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.config?.pullSecretRef?.name).toBe('cluster-pull')
+    expect(oacp?.spec?.openshiftAssistedConfigSpec?.pullSecretRef?.name).toBe('cluster-pull')
+
+    const workerConfig = docs.find((d) => d.kind === 'OpenshiftAssistedConfigTemplate')
+    expect(workerConfig?.spec?.template?.spec?.pullSecretRef?.name).toBe('cluster-pull')
+  })
+
+  const pullSecretSourceControls = (pullSecret: Record<string, unknown>, replacements: Record<string, string>) => [
+    {
+      id: 'connection',
+      type: 'singleselect',
+      active: 'cred-1',
+      hasReplacements: true,
+      availableMap: { 'cred-1': { replacements } },
+    },
+    { id: 'ssh-publickey', type: 'textarea', active: 'ssh-rsa AAAAB3 demo', literalTemplateValue: true },
+    { id: 'namespace', type: 'text', active: 'demo-sno' },
+    { id: 'clusterName', type: 'text', active: 'demo-sno' },
+    pullSecret,
+    { id: 'pullSecretName', type: 'hidden', active: 'pull-secret' },
+    { id: 'pullSecretIsNew', type: 'hidden', active: pullSecret.pullSecretSource === 'new' },
+    { id: 'showSecrets', type: 'hidden', active: true },
+    { id: 'distributionVersion', type: 'hidden', active: '4.19.0' },
+    { id: 'goldenImagePvc', type: 'text', active: 'rhcos-golden-4.19' },
+    { id: 'baseDomain', type: 'text', active: 'apps.example.com' },
+    { id: 'controlPlaneReplicas', type: 'hidden', active: '1' },
+    { id: 'cpCores', type: 'number', active: '4' },
+    { id: 'cpMemory', type: 'number', active: '16' },
+    { id: 'cpDiskSize', type: 'number', active: '100' },
+    { id: 'cpStorageClass', type: 'combobox', active: 'true' },
+    { id: 'mastersSchedulable', type: 'hidden', active: true },
+    { id: 'clusterNetworkCidr', type: 'text', active: '10.132.0.0/14' },
+    { id: 'serviceNetworkCidr', type: 'text', active: '172.31.0.0/16' },
+    { id: 'enableCCM', type: 'hidden', active: false },
+    { id: 'enableCSI', type: 'hidden', active: false },
+    { id: 'includeKlusterletAddonConfig', type: 'hidden', active: false },
+    {
+      id: 'workerGroups',
+      type: 'group',
+      active: [
+        [
+          { id: 'workerGroupName', type: 'text', active: 'workers' },
+          { id: 'workerReplicas', type: 'number', active: '1' },
+          { id: 'workerCores', type: 'number', active: '4' },
+          { id: 'workerMemory', type: 'number', active: '8' },
+          { id: 'workerDiskSize', type: 'number', active: '100' },
+          { id: 'workerStorageClass', type: 'combobox', active: '123' },
+        ],
+      ],
+    },
+  ]
+
+  it('renders compact pull-secret JSON when the credential has no pull secret replacement', () => {
+    const pretty = `{
+  "auths": {
+    "registry.example.com": {
+      "email": "o'brien@example.com"
+    }
+  }
+}`
+    const compact = JSON.stringify(JSON.parse(pretty))
+    const pullSecret = {
+      id: 'pullSecret',
+      type: 'custom',
+      active: compact,
+      pullSecretSource: 'existing',
+      literalTemplateValue: true,
+      skipYAMLEscape: true,
+    }
+    const { templateYAML } = generateSourceFromTemplate(
+      template,
+      pullSecretSourceControls(pullSecret, { kubeconfig: 'apiVersion: v1' }),
+      []
+    )
+    const docs = jsyaml.loadAll(templateYAML).filter(Boolean) as Record<string, any>[]
+    const secret = docs.find((doc) => doc.kind === 'Secret' && doc.type === 'kubernetes.io/dockerconfigjson')
+    expect(secret?.stringData?.['.dockerconfigjson']).toBe(compact)
+    expect(secret?.stringData?.['.dockerconfigjson']).toContain("o'brien")
+    expect(pullSecret.active).toBe(compact)
+    expect(Array.isArray(pullSecret.active)).toBe(false)
+  })
+
+  it('does not substitute the credential pull secret when the user adds a new secret', () => {
+    const credentialSecret = '{"auths":{"registry.example.com":{"auth":"CREDENTIAL_PULL_SECRET_MARKER"}}}'
+    const pullSecret = {
+      id: 'pullSecret',
+      type: 'custom',
+      active: '',
+      pullSecretSource: 'new',
+      literalTemplateValue: true,
+      skipYAMLEscape: true,
+    }
+    const { templateYAML } = generateSourceFromTemplate(
+      template,
+      pullSecretSourceControls(pullSecret, { pullSecret: credentialSecret }),
+      []
+    )
+    expect(templateYAML).not.toContain('CREDENTIAL_PULL_SECRET_MARKER')
+    expect(pullSecret.active).toBe('')
+    expect(Array.isArray(pullSecret.active)).toBe(false)
+  })
+
+  it('annotates a user-entered pull secret and leaves a credential pull secret unmarked', () => {
+    const marked = jsyaml.loadAll(template({ ...baseContext, pullSecretIsNew: true })).filter(Boolean) as Record<
+      string,
+      any
+    >[]
+    const markedSecret = marked.find((doc) => doc.kind === 'Secret' && doc.type === 'kubernetes.io/dockerconfigjson')
+    expect(markedSecret?.metadata?.annotations?.['cluster.open-cluster-management.io/user-defined-pull-secret']).toBe(
+      'true'
+    )
+
+    const unmarked = jsyaml.loadAll(template(baseContext)).filter(Boolean) as Record<string, any>[]
+    const plainSecret = unmarked.find((doc) => doc.kind === 'Secret' && doc.type === 'kubernetes.io/dockerconfigjson')
+    expect(
+      plainSecret?.metadata?.annotations?.['cluster.open-cluster-management.io/user-defined-pull-secret']
+    ).toBeUndefined()
+  })
+
   it('marks ManagedCluster with a provisioner annotation import-controller will not rewrite', () => {
     const docs = jsyaml.loadAll(template(baseContext)).filter(Boolean) as Record<string, any>[]
     const managedCluster = docs.find((d) => d.kind === 'ManagedCluster')
     expect(managedCluster?.metadata?.annotations?.['cluster.open-cluster-management.io/provisioner']).toBe(
       'capoa-kubevirt'
     )
+    expect(managedCluster?.metadata?.annotations?.['import.open-cluster-management.io/capoa-cluster-deployment']).toBe(
+      'demo-sno/demo-sno'
+    )
     expect(managedCluster?.metadata?.annotations?.['open-cluster-management/created-via']).toBeUndefined()
+
+    const separateNamespace = jsyaml
+      .loadAll(template({ ...baseContext, namespace: 'capi-ns', clusterName: 'demo' }))
+      .filter(Boolean) as Record<string, any>[]
+    const separateCluster = separateNamespace.find((doc) => doc.kind === 'ManagedCluster')
+    expect(separateCluster?.metadata?.annotations?.['import.open-cluster-management.io/capoa-cluster-deployment']).toBe(
+      'capi-ns/demo'
+    )
   })
 })

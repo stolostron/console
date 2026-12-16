@@ -394,7 +394,17 @@ export function deleteResource<Resource extends IResource>(
       return url
     })
   })
-  return deleteRequest(url)
+  const uid = resource.metadata?.uid
+  return deleteRequest(
+    url,
+    uid
+      ? {
+          apiVersion: 'v1',
+          kind: 'DeleteOptions',
+          preconditions: { uid },
+        }
+      : undefined
+  )
 }
 
 export function getResource<Resource extends IResource>(
@@ -755,10 +765,13 @@ export function patchRequest<DataT, ResultT>(
   }
 }
 
-export function deleteRequest(url: string | Promise<string>): IRequestResult {
+export function deleteRequest(
+  url: string | Promise<string>,
+  data?: { apiVersion: 'v1'; kind: 'DeleteOptions'; preconditions: { uid: string } }
+): IRequestResult {
   const abortController = new AbortController()
   return {
-    promise: Promise.resolve(url).then((url) => fetchDelete(url, abortController.signal)),
+    promise: Promise.resolve(url).then((url) => fetchDelete(url, abortController.signal, data)),
     abort: () => abortController.abort(),
   }
 }
@@ -791,8 +804,8 @@ export function fetchPatch<T = unknown>(
   return fetchRetry<T>({ method: 'PATCH', url, signal, data, headers })
 }
 
-export function fetchDelete(url: string, signal: AbortSignal) {
-  return fetchRetry<unknown>({ method: 'DELETE', url, signal })
+export function fetchDelete(url: string, signal: AbortSignal, data?: unknown) {
+  return fetchRetry<unknown>({ method: 'DELETE', url, signal, data })
 }
 
 export async function fetchRetry<T>(options: {

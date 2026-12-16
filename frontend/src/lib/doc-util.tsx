@@ -36,6 +36,7 @@ export const DOC_LINKS = {
   CREATE_CONNECTION_PROXY_OPENSTACK: `${DOC_BASE_PATH}/clusters/index#proxy-openstack`,
   CREATE_CLUSTER: `${DOC_BASE_PATH}/clusters/index#create-intro`,
   CREATE_CLUSTER_PREREQ: `${DOC_BASE_PATH}/clusters/index#create-a-cluster-prereq`,
+  MCE_ADVANCED_CONFIG: `${DOC_BASE_PATH}/clusters/index#advanced-config-engine`,
   IMPORT_CLUSTER: `${DOC_BASE_PATH}/clusters/index#import-intro`,
   CLUSTER_SETS: `${DOC_BASE_PATH}/clusters/index#managedclustersets-intro`,
   GLOBAL_CLUSTER_SET: `${DOC_BASE_PATH}/clusters/index#managedclustersets_global`,
@@ -83,6 +84,7 @@ export const DOC_LINKS = {
   HOSTED_ENABLE_FEATURE_AZURE: `${OCP_DOC_BASE_PATH}/hosted_control_planes/index#hcp-enable-disable`,
   HYPERSHIFT_OIDC: `${OCP_DOC_BASE_PATH}/hosted_control_planes/hosted-control-planes-overview#hcp-aws-prereqs_hcp-deploy-aws`,
   IDENTITY_PROVIDER_CONFIGURATION: `${OCP_DOC_BASE_PATH}/authentication_and_authorization/understanding-identity-provider#understanding-identity-provider`,
+  OCP_CONTROL_PLANE_ARCHITECTURE: `${OCP_DOC_BASE_PATH}/architecture/control-plane`,
   // Virtualization
   VM_SNAPSHOT: `${OCP_DOC_BASE_PATH}/storage/using-container-storage-interface-csi#persistent-storage-csi-snapshots`,
   // AI doc links

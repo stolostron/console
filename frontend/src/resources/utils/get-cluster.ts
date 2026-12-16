@@ -701,6 +701,12 @@ export function getProvider({
 } = {}) {
   if (hostedCluster) return getHostedClusterProvider(hostedCluster)
 
+  // CAPOA creates an AgentClusterInstall, but the cluster is OpenShift Virtualization.
+  // The host-inventory editor must not claim it.
+  if (managedCluster?.metadata?.annotations?.['cluster.open-cluster-management.io/provisioner'] === 'capoa-kubevirt') {
+    return Provider.kubevirt
+  }
+
   const clusterInstallRef = clusterDeployment?.spec?.clusterInstallRef
   if (clusterInstallRef?.kind === AgentClusterInstallKind) {
     return agentClusterInstall?.spec?.platformType === 'Nutanix' ? Provider.nutanix : Provider.hostinventory

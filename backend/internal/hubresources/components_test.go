@@ -103,6 +103,75 @@ func TestMCEComponents_EmptyList(t *testing.T) {
 	}
 }
 
+func TestApplyStandaloneReadiness(t *testing.T) {
+	obj := map[string]interface{}{
+		"spec": map[string]interface{}{
+			"overrides": map[string]interface{}{
+				"components": []interface{}{
+					map[string]interface{}{"name": "cluster-api", "enabled": true},
+					map[string]interface{}{"name": "cluster-api-provider-kubevirt", "enabled": true},
+					map[string]interface{}{"name": "cluster-api-provider-openshift-assisted", "enabled": true},
+					map[string]interface{}{"name": "hypershift", "enabled": true},
+				},
+			},
+		},
+		"status": map[string]interface{}{
+			"components": []interface{}{
+				map[string]interface{}{"name": "capi-controller-manager", "type": "Available", "status": "True"},
+				map[string]interface{}{"name": "mce-capk-controller-manager", "type": "Available", "status": "True"},
+				map[string]interface{}{"name": "capoa-bootstrap-controller-manager", "type": "Available", "status": "True"},
+				map[string]interface{}{
+					"name":   "capoa-controlplane-controller-manager",
+					"type":   "NotPresent",
+					"status": "True",
+					"reason": "ComponentDisabled",
+				},
+			},
+		},
+	}
+	components, err := hubresources.ParseComponents(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubresources.ApplyStandaloneReadiness(obj, components)
+	ready := map[string]*bool{}
+	for _, component := range components {
+		ready[component.Name] = component.Ready
+	}
+	if ready["cluster-api"] == nil || !*ready["cluster-api"] {
+		t.Fatalf("cluster-api ready %#v", ready["cluster-api"])
+	}
+	if ready["cluster-api-provider-kubevirt"] == nil || !*ready["cluster-api-provider-kubevirt"] {
+		t.Fatalf("capk ready %#v", ready["cluster-api-provider-kubevirt"])
+	}
+	if ready["cluster-api-provider-openshift-assisted"] == nil || *ready["cluster-api-provider-openshift-assisted"] {
+		t.Fatalf(
+			"capoa should be unready when one deployment is NotPresent, got %#v",
+			ready["cluster-api-provider-openshift-assisted"],
+		)
+	}
+	if ready["hypershift"] != nil {
+		t.Fatalf("hypershift should omit readiness, got %#v", ready["hypershift"])
+	}
+
+	obj["status"].(map[string]interface{})["components"] = []interface{}{
+		map[string]interface{}{"name": "capi-controller-manager", "type": "Available", "status": "True"},
+		map[string]interface{}{"name": "mce-capk-controller-manager", "type": "Available", "status": "True"},
+		map[string]interface{}{"name": "capoa-bootstrap-controller-manager", "type": "Available", "status": "True"},
+		map[string]interface{}{"name": "capoa-controlplane-controller-manager", "type": "Available", "status": "True"},
+	}
+	components, err = hubresources.ParseComponents(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubresources.ApplyStandaloneReadiness(obj, components)
+	for _, component := range components {
+		if component.Name == "cluster-api-provider-openshift-assisted" && (component.Ready == nil || !*component.Ready) {
+			t.Fatalf("capoa ready %#v", component.Ready)
+		}
+	}
+}
+
 func TestParseComponents(t *testing.T) {
 	got, err := hubresources.ParseComponents(map[string]interface{}{})
 	if err != nil || got != nil {
