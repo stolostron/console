@@ -11,12 +11,18 @@ export enum HostInventoryInfrastructureType {
   NutanixCIM = 'nutanix-cim',
 }
 
+/** Standalone (CAPOA+CAPK) OpenShift on OpenShift Virtualization. Hosted stays `Provider.kubevirt`. */
+export enum KubeVirtInfrastructureType {
+  Standalone = 'kubevirt-standalone',
+}
+
 const clusterInfrastructureTypes = [
   Provider.aws,
   Provider.awss3,
   Provider.azure,
   Provider.gcp,
   Provider.kubevirt,
+  KubeVirtInfrastructureType.Standalone,
   Provider.vmware,
   Provider.openstack,
   HostInventoryInfrastructureType.CIMHypershift,
@@ -51,6 +57,9 @@ export const getCredentialsTypeForClusterInfrastructureType = (
     ].includes(infrastructureType as any)
   ) {
     return Provider.hostinventory
+  }
+  if (infrastructureType === KubeVirtInfrastructureType.Standalone) {
+    return Provider.kubevirt
   }
   return infrastructureType as CredentialsType
 }

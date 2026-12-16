@@ -7,6 +7,7 @@ import {
   ClusterProvision,
   ConfigMap,
   getHivePod,
+  listPods,
 } from '../../../../../resources'
 import { Cluster, ClusterStatus, getLatest, getProvisionNotification } from '../../../../../resources/utils'
 import { AcmAlert, AcmButton, Provider } from '../../../../../ui-components'
@@ -98,17 +99,30 @@ export function HiveNotification() {
   )
 }
 
+const CAPOA_KUBEVIRT_PROVISIONER = 'capoa-kubevirt'
+
+function isStandaloneCapoaCluster(cluster: Cluster) {
+  return cluster.annotations?.['cluster.open-cluster-management.io/provisioner'] === CAPOA_KUBEVIRT_PROVISIONER
+}
+
 export function launchLogs(cluster: Cluster, configMaps: ConfigMap[]) {
   const openShiftConsoleConfig = configMaps.find((configmap) => configmap.metadata.name === 'console-public')
   const openShiftConsoleUrl = openShiftConsoleConfig?.data?.consoleURL
   if (cluster && cluster.name && cluster.namespace && openShiftConsoleUrl) {
-    const response = getHivePod(cluster.namespace, cluster.name, cluster.status)
-    void response.then((job) => {
-      const podName = job?.metadata.name || ''
-      if (podName) {
-        window.open(`${openShiftConsoleUrl}/k8s/ns/${cluster.namespace}/pods/${podName}/logs`)
-      }
-    })
+    const namespace = cluster.namespace
+    const podListUrl = `${openShiftConsoleUrl}/k8s/ns/${namespace}/pods`
+    void getHivePod(namespace, cluster.name, cluster.status)
+      .then(async (job) => {
+        let podName = job?.metadata.name
+        // Hive selects a job by label. Guessing the newest pod can open a leftover provision job.
+        if (!podName && isStandaloneCapoaCluster(cluster)) {
+          const pods = await listPods(namespace).promise
+          podName = getLatest(pods, 'metadata.creationTimestamp')?.metadata.name
+        }
+        const path = podName ? `/k8s/ns/${namespace}/pods/${podName}/logs` : `/k8s/ns/${namespace}/pods`
+        window.open(`${openShiftConsoleUrl}${path}`)
+      })
+      .catch(() => window.open(podListUrl))
   }
 }
 

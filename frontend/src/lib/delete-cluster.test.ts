@@ -10,13 +10,15 @@ import {
   InfraEnvKind,
   ManagedClusterApiVersion,
   ManagedClusterKind,
+  NamespaceApiVersion,
+  NamespaceKind,
   NodePoolApiVersion,
   NodePoolKind,
   SecretApiVersion,
   SecretKind,
 } from '../resources'
 import { Cluster, ClusterStatus } from '../resources/utils'
-import { nockDelete, nockIgnoreApiPaths, nockPatch } from './nock-util'
+import { nockDelete, nockGet, nockIgnoreApiPaths, nockList, nockPatch } from './nock-util'
 import { waitForNocks } from './test-util'
 import { Provider } from '../ui-components'
 
@@ -638,6 +640,173 @@ describe('deleteCluster with preserveOnDelete', () => {
     })
 
     await waitForNocks(deleteNocks)
+  })
+
+  it('deletes the Cluster API Cluster and then the namespace for a standalone cluster', async () => {
+    const standalone: Cluster = {
+      ...mockCluster3,
+      name: 'gal-2',
+      displayName: 'gal-2',
+      namespace: 'gal-2',
+      annotations: { 'cluster.open-cluster-management.io/provisioner': 'capoa-kubevirt' },
+    }
+    const deletedPaths: string[] = []
+    const recordDelete = (request: { method?: string; path?: string }) => {
+      if (request.method === 'DELETE' && request.path) {
+        deletedPaths.push(request.path)
+      }
+    }
+    const nocks = [
+      nockDelete({
+        apiVersion: 'cluster.x-k8s.io/v1beta2',
+        kind: 'Cluster',
+        metadata: { name: standalone.name, namespace: standalone.namespace },
+      }),
+      nockDelete({
+        apiVersion: ManagedClusterApiVersion,
+        kind: ManagedClusterKind,
+        metadata: { name: standalone.name },
+      }),
+      nockGet({
+        apiVersion: NamespaceApiVersion,
+        kind: NamespaceKind,
+        metadata: {
+          name: standalone.namespace,
+          labels: { 'cluster.open-cluster-management.io/standalone-cluster': standalone.name },
+        },
+      }),
+      nockList(
+        { apiVersion: 'cluster.x-k8s.io/v1beta2', kind: 'Cluster', metadata: { namespace: standalone.namespace } },
+        [
+          {
+            apiVersion: 'cluster.x-k8s.io/v1beta2',
+            kind: 'Cluster',
+            metadata: { name: standalone.name, namespace: standalone.namespace },
+          },
+        ]
+      ),
+      nockDelete({
+        apiVersion: NamespaceApiVersion,
+        kind: NamespaceKind,
+        metadata: { name: standalone.namespace },
+      }),
+    ]
+    nocks.forEach((scope) => scope.on('request', recordDelete))
+    deleteCluster({
+      cluster: standalone,
+      deletePullSecret: false,
+      infraEnvs: [],
+      ignoreClusterDeploymentNotFound: true,
+      preserveOnDelete: true,
+    })
+
+    await waitForNocks(nocks)
+    const namespaceIndex = deletedPaths.findIndex((path) => path === '/api/v1/namespaces/gal-2')
+    const clusterIndex = deletedPaths.findIndex((path) => path.includes('/apis/cluster.x-k8s.io/v1beta2/'))
+    expect(clusterIndex).toBeGreaterThanOrEqual(0)
+    expect(namespaceIndex).toBeGreaterThan(clusterIndex)
+    expect(deletedPaths.some((path) => path.includes('clusterdeployment'))).toBe(false)
+  })
+
+  it('leaves a reused standalone namespace in place', async () => {
+    const standalone: Cluster = {
+      ...mockCluster3,
+      name: 'gal-2',
+      displayName: 'gal-2',
+      namespace: 'shared',
+      annotations: { 'cluster.open-cluster-management.io/provisioner': 'capoa-kubevirt' },
+    }
+    const nocks = [
+      nockDelete({
+        apiVersion: 'cluster.x-k8s.io/v1beta2',
+        kind: 'Cluster',
+        metadata: { name: standalone.name, namespace: standalone.namespace },
+      }),
+      nockDelete({
+        apiVersion: ManagedClusterApiVersion,
+        kind: ManagedClusterKind,
+        metadata: { name: standalone.name },
+      }),
+      nockGet(
+        {
+          apiVersion: NamespaceApiVersion,
+          kind: NamespaceKind,
+          metadata: { name: standalone.namespace },
+        },
+        {
+          apiVersion: NamespaceApiVersion,
+          kind: NamespaceKind,
+          metadata: { name: standalone.namespace },
+        },
+        200,
+        false
+      ),
+    ]
+    await deleteCluster({
+      cluster: standalone,
+      deletePullSecret: false,
+      infraEnvs: [],
+      ignoreClusterDeploymentNotFound: true,
+      preserveOnDelete: true,
+    }).promise
+    await waitForNocks(nocks)
+  })
+
+  it('leaves a standalone namespace that holds another cluster', async () => {
+    const standalone: Cluster = {
+      ...mockCluster3,
+      name: 'gal-2',
+      displayName: 'gal-2',
+      namespace: 'gal-2',
+      annotations: { 'cluster.open-cluster-management.io/provisioner': 'capoa-kubevirt' },
+    }
+    const nocks = [
+      nockDelete({
+        apiVersion: 'cluster.x-k8s.io/v1beta2',
+        kind: 'Cluster',
+        metadata: { name: standalone.name, namespace: standalone.namespace },
+      }),
+      nockDelete({
+        apiVersion: ManagedClusterApiVersion,
+        kind: ManagedClusterKind,
+        metadata: { name: standalone.name },
+      }),
+      nockGet(
+        {
+          apiVersion: NamespaceApiVersion,
+          kind: NamespaceKind,
+          metadata: {
+            name: standalone.namespace,
+            labels: { 'cluster.open-cluster-management.io/standalone-cluster': standalone.name },
+          },
+        },
+        undefined,
+        200,
+        false
+      ),
+      nockList(
+        { apiVersion: 'cluster.x-k8s.io/v1beta2', kind: 'Cluster', metadata: { namespace: standalone.namespace } },
+        [
+          {
+            apiVersion: 'cluster.x-k8s.io/v1beta2',
+            kind: 'Cluster',
+            metadata: { name: standalone.name, namespace: standalone.namespace },
+          },
+          {
+            apiVersion: 'cluster.x-k8s.io/v1beta2',
+            kind: 'Cluster',
+            metadata: { name: 'other', namespace: standalone.namespace },
+          },
+        ]
+      ),
+    ]
+    await deleteCluster({
+      cluster: standalone,
+      deletePullSecret: false,
+      infraEnvs: [],
+      ignoreClusterDeploymentNotFound: true,
+    }).promise
+    await waitForNocks(nocks)
   })
 
   it('does not patch hypershift clusters even when preserveOnDelete is true', async () => {

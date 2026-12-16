@@ -2,7 +2,7 @@
 import { Namespace, NamespaceApiVersion, NamespaceKind } from '.'
 import { Metadata } from './metadata'
 import { IResource, IResourceDefinition } from './resource'
-import { createResource, replaceResource } from './utils/resource-request'
+import { createResource, patchResource } from './utils/resource-request'
 import { listResources } from '../resources/utils'
 
 export const ProjectApiVersion = 'project.openshift.io/v1'
@@ -60,18 +60,24 @@ export const createProject = (
   })
 
   if (labels) {
+    // Merge-patch the labels. Replacing the namespace copies a stale resourceVersion from the
+    // ProjectRequest and conflicts with controllers that update the new namespace immediately.
     response.promise
       .then((project) => {
-        const metadata = { ...project.metadata, labels }
-        return replaceResource<Namespace, Namespace>({
-          apiVersion: NamespaceApiVersion,
-          kind: NamespaceKind,
-          metadata,
-        })
+        const namespaceName = project.metadata?.name
+        if (!namespaceName) {
+          return undefined
+        }
+        return patchResource<Namespace, Namespace>(
+          {
+            apiVersion: NamespaceApiVersion,
+            kind: NamespaceKind,
+            metadata: { name: namespaceName },
+          },
+          { metadata: { labels } }
+        ).promise
       })
-      .catch(() => {
-        return undefined // ignore; namespace already existed or error creating namespace
-      })
+      .catch(() => undefined)
   }
   return response
 }

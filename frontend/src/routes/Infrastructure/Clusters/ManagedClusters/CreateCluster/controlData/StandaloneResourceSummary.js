@@ -1,6 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table'
-import { AngleRightIcon, CloudServerIcon } from '@patternfly/react-icons'
+import { AngleRightIcon, ServerIcon } from '@patternfly/react-icons'
 import { getControlByID } from '../../../../../../lib/temptifly-utils'
 
 const toNumber = (value, fallback = 0) => {
@@ -168,7 +168,7 @@ export const StandaloneResourceSummary = ({ controlData, t }) => {
   return (
     <section className="resource-summary" aria-labelledby="resource-summary-title">
       <h3 id="resource-summary-title">
-        <CloudServerIcon aria-hidden="true" />
+        <ServerIcon aria-hidden="true" />
         {t('Resources for this cluster')}
       </h3>
       <p className="hint">{t('Requested VM resources on the infrastructure cluster.')}</p>

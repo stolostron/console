@@ -1965,6 +1965,28 @@ describe('getProvider', () => {
       expect(result).toBe(Provider.hostinventory)
     })
 
+    it('should return Provider.kubevirt for a CAPOA cluster that also has an AgentClusterInstall', () => {
+      const clusterDeployment = createClusterDeploymentWithInstallRef()
+      const agentClusterInstall = createAgentClusterInstallWithPlatformType('None')
+      const managedCluster = {
+        apiVersion: 'cluster.open-cluster-management.io/v1',
+        kind: 'ManagedCluster',
+        metadata: {
+          name: 'test-cluster',
+          annotations: { 'cluster.open-cluster-management.io/provisioner': 'capoa-kubevirt' },
+          labels: { cloud: 'KubeVirt', vendor: 'OpenShift' },
+        },
+        spec: { hubAcceptsClient: true },
+      } as ManagedCluster
+
+      const result = getProvider({
+        clusterDeployment,
+        agentClusterInstall,
+        managedCluster,
+      })
+      expect(result).toBe(Provider.kubevirt)
+    })
+
     it('should return Provider.nutanix for platformClusterClaim with NUTANIX value', () => {
       const managedCluster = createManagedClusterWithMultipleClaims([
         { name: 'platform.open-cluster-management.io', value: 'NUTANIX' },

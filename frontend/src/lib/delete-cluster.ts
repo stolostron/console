@@ -13,15 +13,34 @@ import {
   IResource,
   ManagedClusterApiVersion,
   ManagedClusterKind,
+  NamespaceApiVersion,
+  NamespaceKind,
   NodePoolApiVersion,
   NodePoolKind,
   SecretApiVersion,
   SecretKind,
 } from '../resources'
-import { Cluster, deleteResource, patchResource, ResourceError, ResourceErrorCode } from '../resources/utils'
+import {
+  Cluster,
+  deleteResource,
+  getResource,
+  listNamespacedResources,
+  patchResource,
+  ResourceError,
+  ResourceErrorCode,
+} from '../resources/utils'
+import { STANDALONE_CLUSTER_NAMESPACE_LABEL } from './create-cluster'
 import { clusterDestroyable } from '../routes/Infrastructure/Clusters/ManagedClusters/utils/cluster-actions'
 import { deleteResources } from './delete-resources'
 import { Provider } from '../ui-components'
+
+const CAPOA_KUBEVIRT_PROVISIONER = 'capoa-kubevirt'
+const CLUSTER_API_VERSION = 'cluster.x-k8s.io/v1beta2'
+const CLUSTER_API_KIND = 'Cluster'
+
+function isStandaloneCapoaCluster(cluster: Cluster) {
+  return cluster.annotations?.['cluster.open-cluster-management.io/provisioner'] === CAPOA_KUBEVIRT_PROVISIONER
+}
 
 export function deleteCluster({
   cluster,
@@ -38,14 +57,21 @@ export function deleteCluster({
 }) {
   let resources: IResource[] = []
 
+  const standaloneCapoa = clusterDestroyable(cluster) && isStandaloneCapoaCluster(cluster)
   if (clusterDestroyable(cluster)) {
     resources = !(cluster.isHypershift || cluster.isHostedCluster)
       ? [
-          {
-            apiVersion: ClusterDeploymentApiVersion,
-            kind: ClusterDeploymentKind,
-            metadata: { name: cluster.name!, namespace: cluster.namespace! },
-          },
+          standaloneCapoa
+            ? {
+                apiVersion: CLUSTER_API_VERSION,
+                kind: CLUSTER_API_KIND,
+                metadata: { name: cluster.name!, namespace: cluster.namespace! },
+              }
+            : {
+                apiVersion: ClusterDeploymentApiVersion,
+                kind: ClusterDeploymentKind,
+                metadata: { name: cluster.name!, namespace: cluster.namespace! },
+              },
         ]
       : []
     if (cluster.isManaged) {
@@ -171,7 +197,12 @@ export function deleteCluster({
     }
   }
 
-  if (preserveOnDelete && !(cluster.isHypershift || cluster.isHostedCluster) && cluster.isHive) {
+  if (
+    preserveOnDelete &&
+    !(cluster.isHypershift || cluster.isHostedCluster) &&
+    cluster.isHive &&
+    !isStandaloneCapoaCluster(cluster)
+  ) {
     const patchResult = patchResource(
       {
         apiVersion: ClusterDeploymentApiVersion,
@@ -192,7 +223,45 @@ export function deleteCluster({
   }
 
   const deleteResourcesResult = deleteResources(resources)
-  return resolveDeleteResult(deleteResourcesResult)
+  const resolved = resolveDeleteResult(deleteResourcesResult)
+  if (!(standaloneCapoa && cluster.namespace)) {
+    return resolved
+  }
+
+  const namespaceName = cluster.namespace
+  let abortFn = resolved.abort
+  return {
+    promise: resolved.promise.then(async (result) => {
+      const namespace = await getResource<IResource>({
+        apiVersion: NamespaceApiVersion,
+        kind: NamespaceKind,
+        metadata: { name: namespaceName },
+      }).promise.catch(() => undefined)
+      const ownedByThisCluster = namespace?.metadata?.labels?.[STANDALONE_CLUSTER_NAMESPACE_LABEL] === cluster.name
+      if (!ownedByThisCluster) {
+        return result
+      }
+      const clustersInNamespace = await listNamespacedResources<IResource>({
+        apiVersion: CLUSTER_API_VERSION,
+        kind: CLUSTER_API_KIND,
+        metadata: { namespace: namespaceName },
+      }).promise.catch(() => undefined)
+      const anotherCluster = clustersInNamespace?.some(
+        (item) => item.metadata?.name && item.metadata.name !== cluster.name
+      )
+      if (!clustersInNamespace || anotherCluster) {
+        return result
+      }
+      const namespaceDelete = deleteResource({
+        apiVersion: NamespaceApiVersion,
+        kind: NamespaceKind,
+        metadata: { name: namespaceName },
+      })
+      abortFn = namespaceDelete.abort
+      return namespaceDelete.promise.then(() => result)
+    }),
+    abort: () => abortFn(),
+  }
 }
 
 export function detachCluster(cluster: Cluster) {

@@ -34,7 +34,15 @@ export const isRequiredValueMissing = (control, controlData) => {
 }
 
 /**
- * True when this step still has required fields to fill (or validation exceptions).
+ * True when a visible mustValidate control has not set its own isComplete.
+ * Do not infer this from the step title, and do not require control.exception
+ * (that flag paints the step danger icon before the user has edited the field).
+ */
+const isMustValidateIncomplete = (control) => Boolean(control?.mustValidate) && control.isComplete !== true
+
+/**
+ * True when this step still has required fields to fill, incomplete mustValidate
+ * controls, or validation exceptions.
  */
 export const hasIncompleteRequiredControls = (controls = [], controlData = controls) => {
   return controls.some((control) => {
@@ -49,11 +57,15 @@ export const hasIncompleteRequiredControls = (controls = [], controlData = contr
           if (isControlHidden(groupControl, controlData) || groupControl.disabled) {
             return false
           }
-          return isRequiredValueMissing(groupControl, controlData) || !!groupControl.exception
+          return (
+            isRequiredValueMissing(groupControl, controlData) ||
+            !!groupControl.exception ||
+            isMustValidateIncomplete(groupControl)
+          )
         })
       )
     }
-    return isRequiredValueMissing(control, controlData) || !!control.exception
+    return isRequiredValueMissing(control, controlData) || !!control.exception || isMustValidateIncomplete(control)
   })
 }
 
@@ -113,8 +125,9 @@ const flattenStepControls = (steps = []) => steps.flatMap(({ controls = [] }) =>
  * mustValidate on step 0 and never set step isComplete true, so index 0 was
  * falsy and those wizards stayed fully unlocked — keep that behavior.
  *
- * Opt-in (validateRequiredFields true): also stop on empty required fields,
- * and treat index 0 as a real gate (do not use `||`).
+ * Opt-in (validateRequiredFields true): also stop on empty required fields and
+ * on mustValidate controls whose own isComplete is not true. Review steps still
+ * use the step title's isComplete. Index 0 is a real gate (do not use `||`).
  */
 export const getMaxEnabledStepIndex = (steps = [], { validateRequiredFields = false } = {}) => {
   const controlData = flattenStepControls(steps)
@@ -141,7 +154,9 @@ export const getMaxEnabledStepIndex = (steps = [], { validateRequiredFields = fa
     const { title: control = {}, controls = [] } = steps[index]
     const { isComplete, type = 'step' } = control
     if (type === 'step') {
-      const mustValidateIncomplete = controls.some(({ mustValidate }) => mustValidate && !isComplete)
+      const mustValidateIncomplete = controls.some(
+        (child) => isMustValidateIncomplete(child) && !isControlHidden(child, controlData) && !child.disabled
+      )
       const requiredIncomplete = hasIncompleteRequiredControls(controls, controlData)
       if (mustValidateIncomplete || requiredIncomplete) {
         return index

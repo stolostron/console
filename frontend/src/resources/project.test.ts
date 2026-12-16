@@ -2,17 +2,17 @@
 
 import { waitFor } from '@testing-library/react'
 import { createProject, ProjectProperties } from './project'
-import { createResource, replaceResource } from './utils/resource-request'
+import { createResource, patchResource } from './utils/resource-request'
 import { NamespaceApiVersion, NamespaceKind } from '.'
 
 // Mock the resource request utilities
 jest.mock('./utils/resource-request', () => ({
   createResource: jest.fn(),
-  replaceResource: jest.fn(),
+  patchResource: jest.fn(),
 }))
 
 const mockCreateResource = createResource as jest.MockedFunction<typeof createResource>
-const mockReplaceResource = replaceResource as jest.MockedFunction<typeof replaceResource>
+const mockPatchResource = patchResource as jest.MockedFunction<typeof patchResource>
 
 describe('createProject', () => {
   beforeEach(() => {
@@ -28,8 +28,7 @@ describe('createProject', () => {
       abort: jest.fn(),
     })
 
-    // Default mock for replaceResource
-    mockReplaceResource.mockReturnValue({
+    mockPatchResource.mockReturnValue({
       promise: Promise.resolve({
         apiVersion: 'v1',
         kind: 'Namespace',
@@ -161,18 +160,17 @@ describe('createProject', () => {
     // Wait for the promise to resolve
     await result.promise
 
-    // Verify that replaceResource is called to update the namespace with labels
-    expect(mockReplaceResource).toHaveBeenCalledWith({
-      apiVersion: NamespaceApiVersion,
-      kind: NamespaceKind,
-      metadata: {
-        ...mockProject.metadata,
-        labels,
+    expect(mockPatchResource).toHaveBeenCalledWith(
+      {
+        apiVersion: NamespaceApiVersion,
+        kind: NamespaceKind,
+        metadata: { name: 'prod-project' },
       },
-    })
+      { metadata: { labels } }
+    )
   })
 
-  it('should call replaceResource when labels are provided', async () => {
+  it('should call patchResource when labels are provided', async () => {
     const labels = { environment: 'staging' }
     const mockProject = {
       apiVersion: 'project.openshift.io/v1' as const,
@@ -190,17 +188,45 @@ describe('createProject', () => {
     // The main promise should resolve with the project
     await expect(result.promise).resolves.toEqual(mockProject)
 
-    // Verify that replaceResource was called to update namespace with labels
     await waitFor(() =>
-      expect(mockReplaceResource).toHaveBeenCalledWith({
-        apiVersion: NamespaceApiVersion,
-        kind: NamespaceKind,
-        metadata: {
-          ...mockProject.metadata,
-          labels,
+      expect(mockPatchResource).toHaveBeenCalledWith(
+        {
+          apiVersion: NamespaceApiVersion,
+          kind: NamespaceKind,
+          metadata: { name: 'staging-project' },
         },
-      })
+        { metadata: { labels } }
+      )
     )
+  })
+
+  it('does not surface a failed namespace label update', async () => {
+    const labels = { 'cluster.open-cluster-management.io/standalone-cluster': 'gal-6' }
+    const mockProject = {
+      apiVersion: 'project.openshift.io/v1' as const,
+      kind: 'Project' as const,
+      metadata: {
+        name: 'gal-6',
+        resourceVersion: '3',
+        labels: { 'kubernetes.io/metadata.name': 'gal-6' },
+      },
+    }
+
+    mockCreateResource.mockReturnValue({
+      promise: Promise.resolve(mockProject),
+      abort: jest.fn(),
+    })
+    mockPatchResource.mockReturnValue({
+      promise: Promise.reject(
+        new Error('Operation cannot be fulfilled on namespaces "gal-6": the object has been modified')
+      ),
+      abort: jest.fn(),
+    })
+
+    const result = createProject('gal-6', labels)
+
+    await expect(result.promise).resolves.toEqual(mockProject)
+    await waitFor(() => expect(mockPatchResource).toHaveBeenCalled())
   })
 
   it('should filter out undefined property values', () => {

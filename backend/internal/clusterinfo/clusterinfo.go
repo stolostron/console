@@ -682,6 +682,7 @@ func (h *Handler) mceComponentsFromCache() ([]hubresources.Component, bool) {
 	if err != nil {
 		return nil, false
 	}
+	hubresources.ApplyStandaloneReadiness(items[0].Object, components)
 	return components, true
 }
 

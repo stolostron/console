@@ -24,7 +24,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
 import { managedClusterSetsState, namespacesState, secretsState, Settings, settingsState } from '../../../../../atoms'
-import { nockCreate, nockIgnoreApiPaths, nockIgnoreRBAC, nockList, nockReplace } from '../../../../../lib/nock-util'
+import { nockCreate, nockIgnoreApiPaths, nockIgnoreRBAC, nockList, nockPatch } from '../../../../../lib/nock-util'
 import {
   clickByTestId,
   clickByText,
@@ -326,7 +326,7 @@ describe('CreateClusterPool AWS', () => {
     const createNocks = [
       // create aws namespace (project)
       nockCreate(mockCreateProject),
-      nockReplace(mockNamespaceUpdate),
+      nockPatch(mockNamespace, { metadata: { labels: mockNamespaceUpdate.metadata.labels } }),
 
       // create the managed cluster
       nockCreate(mockPullSecret),
@@ -400,7 +400,7 @@ describe('CreateClusterPool AWS', () => {
     const createNocks = [
       // create aws namespace (project)
       nockCreate(mockCreateProject),
-      nockReplace(mockNamespaceUpdate),
+      nockPatch(mockNamespace, { metadata: { labels: mockNamespaceUpdate.metadata.labels } }),
 
       // create the managed cluster
       nockCreate(mockPullSecret),

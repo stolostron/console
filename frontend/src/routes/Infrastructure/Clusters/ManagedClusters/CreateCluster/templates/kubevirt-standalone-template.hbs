@@ -1,6 +1,6 @@
 {{! CAPOA + CAPK standalone OpenShift on OpenShift Virtualization (pod networking MVP).
     Golden reference: rlobillo/cnv-ci manifests/caas/nested-cluster.yaml (capoa-kubevirt branch).
-    CCM defaults off until CNV-100118 / CNV-100829. Bridge networking out of MVP. }}
+    CCM and load balancer stay off in this wizard. KubeVirt CSI stays off until CNV-100656. Bridge networking out of MVP. }}
 {{#*inline "kubevirtVmSpec"}}
       virtualMachineBootstrapCheck:
         checkStrategy: none
@@ -60,8 +60,12 @@ metadata:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: pull-secret
+  name: '{{{pullSecretName}}}'
   namespace: '{{{namespace}}}'
+  {{#if pullSecretIsNew}}
+  annotations:
+    cluster.open-cluster-management.io/user-defined-pull-secret: "true"
+  {{/if}}
 type: kubernetes.io/dockerconfigjson
 stringData:
   {{#if showSecrets}}
@@ -160,7 +164,7 @@ spec:
     baseDomain: {{{baseDomain}}}
     mastersSchedulable: {{#if mastersSchedulable}}true{{else}}false{{/if}}
     pullSecretRef:
-      name: pull-secret
+      name: '{{{pullSecretName}}}'
     sshAuthorizedKey: {{{yamlDoubleQuoted ssh-publickey}}}
     cloudControllerManager:
       enabled: {{#if enableCCM}}true{{else}}false{{/if}}
@@ -176,7 +180,7 @@ spec:
     {{/if}}
   openshiftAssistedConfigSpec:
     pullSecretRef:
-      name: pull-secret
+      name: '{{{pullSecretName}}}'
     sshAuthorizedKey: {{{yamlDoubleQuoted ssh-publickey}}}
 {{#each workerGroups}}
 {{!-- Bound cluster+worker-group ids to the 63-char Kubernetes DNS label limit. --}}
@@ -190,7 +194,7 @@ spec:
   template:
     spec:
       pullSecretRef:
-        name: pull-secret
+        name: '{{{@root.pullSecretName}}}'
       sshAuthorizedKey: {{{yamlDoubleQuoted @root.[ssh-publickey]}}}
 ---
 apiVersion: infrastructure.cluster.x-k8s.io/v1alpha1
@@ -241,6 +245,9 @@ metadata:
         open-cluster-management/created-via values to "other" until
         capoa-kubevirt is allow-listed there. }}
     cluster.open-cluster-management.io/provisioner: capoa-kubevirt
+    {{! CAPOA creates the ClusterDeployment in the CAPI namespace. The import
+        controller uses this when that namespace is not the cluster name. }}
+    import.open-cluster-management.io/capoa-cluster-deployment: '{{{namespace}}}/{{{clusterName}}}'
   labels:
     cloud: KubeVirt
     vendor: OpenShift

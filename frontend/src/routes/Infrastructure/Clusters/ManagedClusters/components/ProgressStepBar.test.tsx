@@ -1,5 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
+import nock from 'nock'
 import {
   type AnsibleJob,
   AnsibleJobApiVersion,
@@ -9,16 +10,18 @@ import {
   ClusterCurator,
   ClusterCuratorApiVersion,
   ClusterCuratorKind,
+  getResourceApiPathTestHelper,
   Pod,
   PodApiVersion,
   PodKind,
 } from '../../../../../resources'
 import { Cluster, ClusterStatus } from '../../../../../resources/utils'
-import { render } from '@testing-library/react'
+import { render, waitFor } from '@testing-library/react'
 import { axe } from 'jest-axe'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
-import { ansibleJobState, ansibleWorkflowState, clusterCuratorsState } from '../../../../../atoms'
+import { ansibleJobState, ansibleWorkflowState, clusterCuratorsState, configMapsState } from '../../../../../atoms'
+import { mockOpenShiftConsoleConfigMap } from '../../../../../lib/test-metadata'
 import { clickByTestId, clickByText, waitForCalled, waitForNocks, waitForText } from '../../../../../lib/test-util'
 import { ClusterDetailsContext } from '../ClusterDetails/ClusterDetails'
 import { ProgressStepBar } from './ProgressStepBar'
@@ -525,5 +528,153 @@ describe('ProgressStepBar', () => {
     await clickByTestId('posthook-link')
     await waitForNocks(nocks)
     expect(window.open).toHaveBeenLastCalledWith('/k8s/ns/test-cluster/pods/posthookjob-k92td-1234/logs')
+  })
+
+  test('creating standalone cluster opens the namespace job pod when no Hive provision pod exists', async () => {
+    window.open = jest.fn()
+    nockIgnoreApiPaths()
+    const jobPod: Pod = {
+      apiVersion: PodApiVersion,
+      kind: PodKind,
+      metadata: {
+        name: 'rhcos-url-resolve-4.22-abc',
+        namespace: 'test-cluster',
+        creationTimestamp: '2026-12-15T19:00:00Z',
+      },
+    }
+    const nocks = [
+      nockList(
+        { apiVersion: PodApiVersion, kind: PodKind, metadata: { namespace: 'test-cluster' } },
+        [],
+        ['hive.openshift.io/cluster-deployment-name=test-cluster', 'hive.openshift.io/job-type=provision']
+      ),
+      nockList({ apiVersion: PodApiVersion, kind: PodKind, metadata: { namespace: 'test-cluster' } }, [jobPod]),
+    ]
+    const context: Partial<ClusterDetailsContext> = {
+      cluster: {
+        ...mockCluster,
+        status: ClusterStatus.creating,
+        annotations: { 'cluster.open-cluster-management.io/provisioner': 'capoa-kubevirt' },
+      },
+    }
+    render(
+      <StateProvider
+        initializeStore={(store) => {
+          store.set(configMapsState, [mockOpenShiftConsoleConfigMap])
+        }}
+      >
+        <MemoryRouter>
+          <Routes>
+            <Route element={<Outlet context={context} />}>
+              <Route path="*" element={<ProgressStepBar />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </StateProvider>
+    )
+    await clickByText('View logs')
+    await waitForNocks(nocks)
+    expect(window.open).toHaveBeenCalledWith(
+      `${mockOpenShiftConsoleConfigMap.data!.consoleURL}/k8s/ns/test-cluster/pods/rhcos-url-resolve-4.22-abc/logs`
+    )
+  })
+
+  test('creating Hive cluster opens the namespace pod list when no provision pod exists', async () => {
+    window.open = jest.fn()
+    nockIgnoreApiPaths()
+    const leftoverPod: Pod = {
+      apiVersion: PodApiVersion,
+      kind: PodKind,
+      metadata: {
+        name: 'imageset-job',
+        namespace: 'test-cluster',
+        creationTimestamp: '2026-12-15T19:00:00Z',
+      },
+    }
+    const provisionNock = nockList(
+      { apiVersion: PodApiVersion, kind: PodKind, metadata: { namespace: 'test-cluster' } },
+      [],
+      ['hive.openshift.io/cluster-deployment-name=test-cluster', 'hive.openshift.io/job-type=provision']
+    )
+    const podPath = getResourceApiPathTestHelper({
+      apiVersion: PodApiVersion,
+      kind: PodKind,
+      metadata: { namespace: 'test-cluster' },
+    })
+    const unlabeledList = nock(process.env.JEST_DEFAULT_HOST as string)
+      .get(podPath)
+      .reply(200, { items: [leftoverPod] })
+    const context: Partial<ClusterDetailsContext> = {
+      cluster: { ...mockCluster, status: ClusterStatus.creating, isHive: true },
+    }
+    render(
+      <StateProvider
+        initializeStore={(store) => {
+          store.set(configMapsState, [mockOpenShiftConsoleConfigMap])
+        }}
+      >
+        <MemoryRouter>
+          <Routes>
+            <Route element={<Outlet context={context} />}>
+              <Route path="*" element={<ProgressStepBar />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </StateProvider>
+    )
+    await clickByText('View logs')
+    await waitForNocks([provisionNock])
+    expect(window.open).toHaveBeenCalledWith(
+      `${mockOpenShiftConsoleConfigMap.data!.consoleURL}/k8s/ns/test-cluster/pods`
+    )
+    expect(unlabeledList.isDone()).toBe(false)
+    nock.cleanAll()
+  })
+
+  test('standalone cluster opens the namespace pod list when listing pods fails', async () => {
+    window.open = jest.fn()
+    nockIgnoreApiPaths()
+    const provisionNock = nockList(
+      { apiVersion: PodApiVersion, kind: PodKind, metadata: { namespace: 'test-cluster' } },
+      [],
+      ['hive.openshift.io/cluster-deployment-name=test-cluster', 'hive.openshift.io/job-type=provision']
+    )
+    const podPath = getResourceApiPathTestHelper({
+      apiVersion: PodApiVersion,
+      kind: PodKind,
+      metadata: { namespace: 'test-cluster' },
+    })
+    const failingList = nock(process.env.JEST_DEFAULT_HOST as string)
+      .get(podPath)
+      .reply(500, { message: 'list failed' })
+    const context: Partial<ClusterDetailsContext> = {
+      cluster: {
+        ...mockCluster,
+        status: ClusterStatus.creating,
+        annotations: { 'cluster.open-cluster-management.io/provisioner': 'capoa-kubevirt' },
+      },
+    }
+    render(
+      <StateProvider
+        initializeStore={(store) => {
+          store.set(configMapsState, [mockOpenShiftConsoleConfigMap])
+        }}
+      >
+        <MemoryRouter>
+          <Routes>
+            <Route element={<Outlet context={context} />}>
+              <Route path="*" element={<ProgressStepBar />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </StateProvider>
+    )
+    await clickByText('View logs')
+    await waitForNocks([provisionNock, failingList])
+    await waitFor(() =>
+      expect(window.open).toHaveBeenCalledWith(
+        `${mockOpenShiftConsoleConfigMap.data!.consoleURL}/k8s/ns/test-cluster/pods`
+      )
+    )
   })
 })

@@ -217,7 +217,9 @@ const validateControl = (control, controlData, templateObjectMap, templateExcept
   }
   if ((isFinalValidate || type === 'number') && control.validation) {
     if (type === 'custom') {
-      control.validation(exceptions)
+      // Pass the controls this validator is running against. Custom validators must
+      // not close over the factory array: TemplateEditor clones it before init.
+      control.validation(exceptions, controlData)
       return
     } else {
       const {

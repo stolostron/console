@@ -30,6 +30,12 @@ import {
   StandaloneResourceSummary,
   WorkerGroupSizeSummaryView,
 } from './StandaloneResourceSummary'
+import PullSecretField, {
+  CREDENTIAL_PULL_SECRET_NAME,
+  pullSecretError,
+  pullSecretSummary,
+  syncCredentialPullSecret,
+} from './PullSecretField'
 
 const WORKER_GROUP_DNS_LABEL = new RegExp(VALID_DNS_LABEL)
 const INVALID_DNS_LABEL = 'import.form.invalid.dns.label'
@@ -154,11 +160,22 @@ const onControlPlaneTopologySelect = (control, controls) => {
   const topology = control.active
   const replicas = getControlByID(controls, 'controlPlaneReplicas')
   const mastersSchedulable = getControlByID(controls, 'mastersSchedulable')
+  const workerGroups = getControlByID(controls, 'workerGroups')
   if (topology === 'sno') {
     setControlActive(replicas, '1')
     setControlActive(mastersSchedulable, true)
+    // Assisted treats one control plane as single-node and rejects any workers.
+    // Keep the groups so switching back to highly available restores them.
+    if (workerGroups?.active?.length) {
+      workerGroups.stashedActive = workerGroups.active
+    }
+    setControlActive(workerGroups, [])
   } else {
     setControlActive(replicas, '3')
+    if (workerGroups?.stashedActive && !workerGroups.active?.length) {
+      setControlActive(workerGroups, workerGroups.stashedActive)
+      delete workerGroups.stashedActive
+    }
   }
 }
 
@@ -229,7 +246,8 @@ const getClusterDetailsControls = (t, handleModalToggle, localCluster, includeKl
       <Alert isInline variant="info" title={t('Technology preview')}>
         {t(
           'Standalone OpenShift on OpenShift Virtualization uses Cluster API (CAPOA and CAPK) with pod networking. ' +
-            'Cloud controller manager, load balancer services, and KubeVirt CSI are disabled until related backend issues are resolved.'
+            'Cloud controller manager and load balancer services are not enabled in this wizard. ' +
+            'KubeVirt CSI stays disabled until volume expansion support is verified.'
         )}
       </Alert>
     ),
@@ -249,7 +267,10 @@ const getClusterDetailsControls = (t, handleModalToggle, localCluster, includeKl
     },
     available: [],
     footer: <CreateCredentialModal handleModalToggle={handleModalToggle} />,
-    onSelect: onChangeConnection,
+    onSelect: (control, controlData) => {
+      onChangeConnection(control, controlData)
+      syncCredentialPullSecret(controlData, t)
+    },
     hasReplacements: true,
   },
   {
@@ -363,6 +384,32 @@ const getClusterDetailsControls = (t, handleModalToggle, localCluster, includeKl
     id: 'baseDomain',
     type: 'text',
     validation: VALIDATE_BASE_DNS_NAME_REQUIRED,
+  },
+  {
+    name: t('Pull secret'),
+    id: 'pullSecret',
+    type: 'custom',
+    active: '',
+    mustValidate: true,
+    isComplete: false,
+    // Keep the raw string so connection replacements cannot turn active into a snippet array.
+    literalTemplateValue: true,
+    // The template inserts this in a literal block; apostrophes in the JSON are content.
+    skipYAMLEscape: true,
+    component: <PullSecretField />,
+    // validation(exceptions) is attached in getControlDataKubeVirtStandalone so it can
+    // see the selected credential and reject reserved secret names.
+    summary: pullSecretSummary,
+  },
+  {
+    id: 'pullSecretName',
+    type: 'hidden',
+    active: CREDENTIAL_PULL_SECRET_NAME,
+  },
+  {
+    id: 'pullSecretIsNew',
+    type: 'hidden',
+    active: false,
   },
   {
     id: 'advancedDetailsSection',
@@ -527,7 +574,9 @@ const getWorkerGroupsStepControls = (t, vmSizeControl, storageClassControl, allC
     name: '',
     id: 'empty-worker-groups-message',
     type: 'custom',
-    hidden: (_control, controls) => (getControlByID(controls, 'workerGroups')?.active?.length || 0) > 0,
+    hidden: (_control, controls) =>
+      getControlByID(controls, 'controlPlaneTopology')?.active === 'sno' ||
+      (getControlByID(controls, 'workerGroups')?.active?.length || 0) > 0,
     component: <EmptyWorkerGroupsMessage t={t} />,
     summary: (_control, i18n) => [
       {
@@ -541,6 +590,7 @@ const getWorkerGroupsStepControls = (t, vmSizeControl, storageClassControl, allC
     type: 'group',
     startWithNone: true,
     initialGroupCount: 1,
+    hidden: (_control, controlData) => getControlByID(controlData, 'controlPlaneTopology')?.active === 'sno',
     prompts: {
       addPrompt: t('Add worker group'),
       deletePrompt: t('Remove worker group'),
@@ -741,13 +791,13 @@ const getNetworkingAndReviewControls = (t) => [
     active: '172.31.0.0/16',
     validation: getCIDRValidator(t),
   },
-  // CCM gated off (CNV-100118 / CNV-100829). Hidden; do not surface until BE ready.
+  // CCM and load balancer stay off in this wizard. CNV-100118 and CNV-100829 are verified.
   {
     id: 'enableCCM',
     type: 'hidden',
     active: false,
   },
-  // CSI gated off until CNV-100300 / CNV-100656 are Verified. Hidden; do not surface until BE ready.
+  // CSI stays off until CNV-100656 is verified. CNV-100300 is closed.
   {
     id: 'enableCSI',
     type: 'hidden',
@@ -773,7 +823,8 @@ const getNetworkingAndReviewControls = (t) => [
 
 /**
  * CAPOA + CAPK standalone (full-stack) OpenShift on OpenShift Virtualization.
- * MVP: pod networking only; CCM/LB gated off until CNV-100118 / CNV-100829.
+ * MVP: pod networking only. CCM and load balancer stay off in this wizard.
+ * KubeVirt CSI stays off until CNV-100656 is verified.
  * Bridge networking and day-2 install monitor are follow-up stories.
  *
  * Help stays as field tooltip popovers. Step guidance is plain text under the
@@ -805,6 +856,26 @@ export const getControlDataKubeVirtStandalone = (
   const workerSizeSummary = workerGroups?.controlData?.find(({ id }) => id === 'workerGroupSizeSummary')
   if (workerSizeSummary) {
     workerSizeSummary.component = <WorkerGroupSizeSummaryView t={t} />
+  }
+
+  // Final create passes the initialized controls. The factory array is cloned
+  // before use, so this function must not read that captured array.
+  const pullSecretControl = getControlByID(controlData, 'pullSecret')
+  if (pullSecretControl) {
+    pullSecretControl.validation = function (exceptions, liveControlData) {
+      const error = pullSecretError(this, t, liveControlData)
+      if (!error) {
+        delete this.exception
+        return
+      }
+      this.exception = error
+      exceptions.push({
+        text: error,
+        type: 'error',
+        controlId: this.controlId,
+        ref: this.ref,
+      })
+    }
   }
 
   if (warning) {
