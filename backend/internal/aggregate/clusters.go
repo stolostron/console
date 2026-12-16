@@ -178,17 +178,17 @@ func (e *Engine) applicationClusters(obj map[string]any, typ string, local *Clus
 	case kindAppSet:
 		key := appSetMapKey(metaNamespace(obj), metaName(obj))
 		modelType := e.getAppSetModelType(obj)
-		if modelType == manifestPullModel || modelType == agentPullModel {
-			return argoPullModelClusters(e.pulledAppSetMap[key])
+		if modelType == manifestPullModel {
+			return argoManifestPullModelClusters(e.pulledAppSetMap[key])
 		}
-		return e.argoPushModelClusters(e.appSetAppsMap[key], modelType, local, clusters)
+		return e.argoAppDestinationClusters(e.appSetAppsMap[key], modelType, local, clusters)
 	}
 	return []string{e.hubClusterName()}
 }
 
-// argoPullModelClusters collects unique cluster names from Search items for
+// argoManifestPullModelClusters collects unique cluster names from Search items for
 // pull-model ApplicationSets.
-func argoPullModelClusters(apps []map[string]any) []string {
+func argoManifestPullModelClusters(apps []map[string]any) []string {
 	set := map[string]struct{}{}
 	for _, app := range apps {
 		if c := searchStr(app, "cluster"); c != "" {
@@ -198,9 +198,9 @@ func argoPullModelClusters(apps []map[string]any) []string {
 	return setKeys(set)
 }
 
-// argoPushModelClusters resolves target clusters for push-model ApplicationSet
+// argoAppDestinationClusters resolves target clusters for push-model ApplicationSet
 // child Applications by inspecting each child's spec.destination.
-func (e *Engine) argoPushModelClusters(resources []map[string]any, modelType string, local *Cluster, managed []Cluster) []string {
+func (e *Engine) argoAppDestinationClusters(resources []map[string]any, modelType string, local *Cluster, managed []Cluster) []string {
 	set := map[string]struct{}{}
 	localName := ""
 	if local != nil {

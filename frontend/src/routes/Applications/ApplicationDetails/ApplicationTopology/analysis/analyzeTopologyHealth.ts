@@ -223,24 +223,18 @@ export const createSuggestsHealth = (
   alerts: TopologyAlert[],
   t: TFunction
 ): void => {
-  const { syncAlerts, appsetClusters, isAppSetManifestPullModel, unhealthyClusterSet } = health
+  const { syncAlerts, appsetClusters, isAppSetManifestPullModel } = health
   const appSetApps = (appSet.specs.appSetApps as unknown[] | undefined) ?? []
   const hasApps = appSetApps.length !== 0
   const isCreating = Boolean(appSet.specs.isCreating)
   const appsFirstSeenAt = appSet.specs.appSetAppsFirstSeenAt as number | undefined
   const hasBadSync = syncAlerts.length > 0
-  const hasIncompleteDeployments = unhealthyClusterSet.size > 0
   const withinAppsGracePeriod = isWithinAppsSyncGracePeriod(appsFirstSeenAt)
   const onlyProgressingSync = hasOnlyProgressingSyncAlerts(syncAlerts)
   // Progressing overlay: no apps yet while still being created, Progressing-only sync,
   // or incomplete/bad sync in grace window
   const isCreatingProgressing =
-    (!hasApps && isCreating) ||
-    onlyProgressingSync ||
-    (withinAppsGracePeriod && (hasBadSync || hasIncompleteDeployments))
-  // (!hasApps && isCreating) ||
-  // onlyProgressingSync ||
-  // (withinAppsGracePeriod && (hasBadSync || hasIncompleteDeployments))
+    (!hasApps && isCreating) || (withinAppsGracePeriod && (onlyProgressingSync || hasBadSync))
   appSet.specs.isCreatingProgressing = isCreatingProgressing
 
   if (!health.shouldContinue) {

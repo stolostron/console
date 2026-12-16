@@ -96,7 +96,7 @@ func TestArgoPushModelClustersNameOnlyRemote(t *testing.T) {
 			"destination": map[string]any{"name": "remote"},
 		},
 	}}
-	got := e.argoPushModelClusters(resources, local, managed)
+	got := e.argoAppDestinationClusters(resources, local, managed)
 	if len(got) != 1 || got[0] != "remote" {
 		t.Fatalf("got %v want [remote] (empty dest.server must not count as local)", got)
 	}
@@ -123,7 +123,7 @@ func TestArgoPushModelClustersAgentPrincipalProxyHint(t *testing.T) {
 			if tc.status != "" {
 				resource["status"] = map[string]any{"cluster": tc.status}
 			}
-			got := e.argoPushModelClusters([]map[string]any{resource}, local, nil)
+			got := e.argoAppDestinationClusters([]map[string]any{resource}, local, nil)
 			if len(got) != 1 || got[0] != tc.wantCluster {
 				t.Fatalf("got %v want [%s]", got, tc.wantCluster)
 			}
