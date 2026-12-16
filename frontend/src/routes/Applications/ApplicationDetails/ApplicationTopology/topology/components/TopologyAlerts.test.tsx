@@ -102,7 +102,9 @@ describe('TopologyAlerts', () => {
 
     expect(screen.getByText('Argo CD ManifestWork pull', { selector: 'strong' })).toBeInTheDocument()
     expect(screen.getByText('Argo CD Agent pull', { selector: 'strong' })).toBeInTheDocument()
-    expect(screen.getByText('will require a GitOps operator on each remote cluster.', { exact: false })).toBeInTheDocument()
+    expect(
+      screen.getByText('will require a GitOps operator on each remote cluster.', { exact: false })
+    ).toBeInTheDocument()
   })
 
   it('copies a command bullet and invokes its inline sync action', async () => {

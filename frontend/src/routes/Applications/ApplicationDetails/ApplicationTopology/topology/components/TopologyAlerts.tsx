@@ -459,9 +459,7 @@ export function TopologyAlerts({
                                           setCopiedCommandId(commandId)
                                           window.setTimeout(() => setCopiedCommandId(undefined), 2000)
                                         } catch {
-                                          setCopiedCommandId((current) =>
-                                            current === commandId ? undefined : current,
-                                          )
+                                          setCopiedCommandId((current) => (current === commandId ? undefined : current))
                                         }
                                       }}
                                       exitDelay={500}
