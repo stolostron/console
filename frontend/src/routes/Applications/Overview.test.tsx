@@ -716,7 +716,7 @@ describe('Create application dropdown - GitOps agent mode', () => {
       const agentPushRow = screen.getByText('agentpush-appset').closest('tr')!
       expect(within(agentRow).getByText('Agent pull')).toBeInTheDocument()
       expect(within(manifestWorkRow).getByText('ManifestWork pull')).toBeInTheDocument()
-      expect(within(manifestPushRow).getByText('Manifest push')).toBeInTheDocument()
+      expect(within(manifestPushRow).getByText('ManifestWork push')).toBeInTheDocument()
       expect(within(agentPushRow).getByText('Agent push')).toBeInTheDocument()
       expect(within(screen.getByText('applicationset-0').closest('tr')!).getAllByRole('cell')[2]).toHaveTextContent('-')
       expect(await axe(screen.getByRole('grid', { name: 'Applications table' }))).toHaveNoViolations()
