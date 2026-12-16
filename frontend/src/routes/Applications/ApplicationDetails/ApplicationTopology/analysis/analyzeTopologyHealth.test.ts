@@ -72,7 +72,7 @@ describe('createSuggestsHealth', () => {
 
   it('shows Progressing while ApplicationSet has no apps yet (ACM-46011)', () => {
     const alerts: TopologyAlert[] = []
-    const appSet = createAppSetNode({ specs: { appSetApps: [] } })
+    const appSet = createAppSetNode({ specs: { appSetApps: [], isCreating: true } })
 
     const health = analyzeTopologyHealth(appSet, [])
     createSuggestsHealth(appSet, [], health, alerts, t)

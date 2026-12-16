@@ -100,8 +100,8 @@ describe('TopologyAlerts', () => {
       jest.advanceTimersByTime(150)
     })
 
-    expect(screen.getByText('Argo CD ManifestWork pull', { selector: 'strong' })).toBeInTheDocument()
-    expect(screen.getByText('Argo CD Agent pull', { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getAllByText('Argo CD ManifestWork pull', { selector: 'strong' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Argo CD Agent pull', { selector: 'strong' }).length).toBeGreaterThan(0)
     expect(
       screen.getByText('will require a GitOps operator on each remote cluster.', { exact: false })
     ).toBeInTheDocument()

@@ -44,10 +44,19 @@ describe('createSuggestsGitOpsCluster', () => {
           'Agent Application Sets <bold>cannot</bold> exist in the same environment as Manifest Application Sets. If you would like to use the Manifest  model, you will need to delete the Agent Application Set secrets',
       },
     })
-    expect(bullets?.[1].title).toBe('To list these secrets, login to your hub cluster and run this command:')
+    expect(bullets?.[1].title).toBe(
+      'To list the conflicting cluster secrets for weekly-managed, login to your hub cluster and run this command:'
+    )
+    expect(bullets?.[1].command).toEqual([
+      `oc get secrets -n openshift-gitops -l argocd.argoproj.io/secret-type=cluster -o json |
+  jq -r --arg clusterName 'weekly-managed' '.items[] | select(.metadata.labels["argocd.argoproj.io/secret-type"] == "cluster" and (.data.name // "" | @base64d) == $clusterName)' | jq -r '.metadata.name'`,
+    ])
+    expect(bullets?.[2].title).toBe(
+      'You will need to delete the Application Sets that use these secrets. Then delete the secrets by logining into your hub cluster and running this command, then resynchronize the Application Set:'
+    )
     expect(bullets?.[2].command).toEqual([
       `oc get secrets -n openshift-gitops -l argocd.argoproj.io/secret-type=cluster -o json |
-  jq -r '.items[].metadata.name' |
+  jq -r --arg clusterName 'weekly-managed' '.items[] | select(.metadata.labels["argocd.argoproj.io/secret-type"] == "cluster" and (.data.name // "" | @base64d) == $clusterName)' | jq -r '.metadata.name' |
   while IFS= read -r secret; do
     [ -n "$secret" ] && oc delete secret "$secret" -n openshift-gitops
   done`,

@@ -229,12 +229,13 @@ export const createSuggestsHealth = (
   const isCreating = Boolean(appSet.specs.isCreating)
   const appsFirstSeenAt = appSet.specs.appSetAppsFirstSeenAt as number | undefined
   const hasBadSync = syncAlerts.length > 0
+  const hasUndeployedClusters = health.unhealthyClusterSet.size > 0
   const withinAppsGracePeriod = isWithinAppsSyncGracePeriod(appsFirstSeenAt)
   const onlyProgressingSync = hasOnlyProgressingSyncAlerts(syncAlerts)
   // Progressing overlay: no apps yet while still being created, Progressing-only sync,
   // or incomplete/bad sync in grace window
   const isCreatingProgressing =
-    (!hasApps && isCreating) || (withinAppsGracePeriod && (onlyProgressingSync || hasBadSync))
+    (!hasApps && isCreating) || onlyProgressingSync || (withinAppsGracePeriod && (hasBadSync || hasUndeployedClusters))
   appSet.specs.isCreatingProgressing = isCreatingProgressing
 
   if (!health.shouldContinue) {

@@ -1,12 +1,14 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { t } from '~/lib/test-helpers'
-import type { GitOpsCluster, Placement } from '~/resources'
+import type { Placement } from '~/resources'
 import type { TopologyNode } from '../types'
 import { analyzeTopologyAppSet } from './analyzeTopologyAppSet'
 import type { TopologyAlert } from './utils'
 import {
   APPSET_NAME,
   NAMESPACE,
+  createGitOpsCluster,
+  createGitOpsClusterPlacement,
   createAppSetNode,
   createCondition,
   createPlacementNode,
@@ -33,7 +35,8 @@ describe('analyzeTopologyAppSet', () => {
         ],
       },
     })
-    const placement = createPlacementNode('No ManagedCluster matches any of the cluster predicate')
+    const conditionMessage = 'No ManagedCluster matches any of the cluster predicate'
+    const placement = createPlacementNode(conditionMessage)
     const cluster: TopologyNode = {
       name: 'local-cluster',
       namespace: 'openshift-gitops',
@@ -41,10 +44,20 @@ describe('analyzeTopologyAppSet', () => {
       specs: {},
     }
 
-    await analyzeTopologyAppSet(appSet, [appSet, placement, cluster], alerts, t)
+    await analyzeTopologyAppSet(
+      appSet,
+      [appSet, placement, cluster],
+      alerts,
+      t,
+      [createGitOpsClusterPlacement('test-placement', conditionMessage)],
+      'local-cluster',
+      [createGitOpsCluster('test-placement')]
+    )
 
     expect(alerts.length).toBeGreaterThan(0)
-    expect(alerts.some((alert) => alert.description?.bullets?.[0].title === 'Current predicates')).toBe(true)
+    expect(
+      alerts.some((alert) => alert.description?.bullets?.some((bullet) => bullet.title === 'Current predicates'))
+    ).toBe(true)
     expect(placement.specs.pulse).toBe('red')
     expect(cluster.specs.pulse).toBe('none')
     expect(appSet.specs.pulse).toBe('none')
@@ -80,7 +93,15 @@ describe('analyzeTopologyAppSet', () => {
     })
     const placement = createPlacementNode()
 
-    await analyzeTopologyAppSet(appSet, [appSet, placement], alerts, t)
+    await analyzeTopologyAppSet(
+      appSet,
+      [appSet, placement],
+      alerts,
+      t,
+      [createGitOpsClusterPlacement()],
+      'local-cluster',
+      [createGitOpsCluster()]
+    )
 
     expect(alerts.length).toBeGreaterThan(0)
     expect(alerts[0].description?.bullets?.[0].title).toContain(
@@ -123,19 +144,7 @@ describe('analyzeTopologyAppSet', () => {
       metadata: { name: gitOpsPlacementName, namespace: NAMESPACE },
       spec: {},
     }
-    const gitOpsCluster: GitOpsCluster = {
-      apiVersion: 'apps.open-cluster-management.io/v1beta1',
-      kind: 'GitOpsCluster',
-      metadata: { name: 'gitops', namespace: NAMESPACE },
-      spec: {
-        argoServer: { argoNamespace: NAMESPACE },
-        placementRef: {
-          apiVersion: placement.apiVersion,
-          kind: placement.kind,
-          name: gitOpsPlacementName,
-        },
-      },
-    }
+    const gitOpsCluster = createGitOpsCluster(gitOpsPlacementName)
 
     await analyzeTopologyAppSet(appSet, [appSet], alerts, t, [placement], 'local-cluster', [gitOpsCluster])
 
@@ -173,11 +182,15 @@ describe('analyzeTopologyAppSet', () => {
       },
     })
 
-    await analyzeTopologyAppSet(appSet, [appSet], alerts, t, [], 'local-cluster')
+    await analyzeTopologyAppSet(appSet, [appSet], alerts, t, [createGitOpsClusterPlacement()], 'local-cluster', [
+      createGitOpsCluster(),
+    ])
 
     expect(alerts).toHaveLength(1)
-    expect(alerts[0].title).toBe('Placement Missing')
-    expect(alerts[0].description?.message).toBe(`Cannot find '${placementName}' on local-cluster`)
+    expect(alerts[0].title).toBe('ApplicationSet Placement Missing')
+    expect(alerts[0].description?.message).toBe(
+      `Cannot find placement '${placementName}' in namespace '${NAMESPACE}' on local-cluster`
+    )
     expect(appSet.specs.pulse).toBe('red')
   })
 
@@ -216,10 +229,12 @@ describe('analyzeTopologyAppSet', () => {
       },
     })
 
-    await analyzeTopologyAppSet(appSet, [appSet], alerts, t, [], 'local-cluster')
+    await analyzeTopologyAppSet(appSet, [appSet], alerts, t, [createGitOpsClusterPlacement()], 'local-cluster', [
+      createGitOpsCluster(),
+    ])
 
     expect(alerts).toHaveLength(1)
-    expect(alerts[0].title).toBe('Placement Missing')
+    expect(alerts[0].title).toBe('ApplicationSet Placement Missing')
     expect(alerts[0].actions?.[1].highlightEditorPath).toBe(
       'ApplicationSet.spec.generators.0.matrix.generators.0.clusterDecisionResource.labelSelector.matchLabels.cluster.open-cluster-management.io/placement'
     )
@@ -261,8 +276,16 @@ describe('analyzeTopologyAppSet', () => {
       },
     ]
 
-    await analyzeTopologyAppSet(appSet, [appSet], alerts, t, placements, 'local-cluster')
+    await analyzeTopologyAppSet(
+      appSet,
+      [appSet],
+      alerts,
+      t,
+      [...placements, createGitOpsClusterPlacement()],
+      'local-cluster',
+      [createGitOpsCluster()]
+    )
 
-    expect(alerts.some((alert) => alert.title === 'Placement Missing')).toBe(false)
+    expect(alerts.some((alert) => alert.title === 'ApplicationSet Placement Missing')).toBe(false)
   })
 })

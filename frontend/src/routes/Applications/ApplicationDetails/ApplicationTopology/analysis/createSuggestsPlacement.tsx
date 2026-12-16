@@ -96,6 +96,7 @@ export const createSuggestsGitOpsCluster = (
           message.toLowerCase().indexOf(OLD_GITOPS_CLUSTER_SECRET_MESSAGE.toLowerCase()) +
             OLD_GITOPS_CLUSTER_SECRET_MESSAGE.length
         )
+        .replace(/^\s*:\s*/, '')
         .trim()
       const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
       const jqClusterFilter =
