@@ -1,5 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { t } from '~/lib/test-helpers'
+import { AppSetModelType } from '~/resources'
 import { createSuggestsApplication } from './createSuggestsApplication'
 import { TopologyAlertActionType, type TopologyAlert } from './utils'
 import { createAppSetNode, createFilteredError } from './__fixtures__/topologyAnalysisFixtures'
@@ -79,7 +80,7 @@ describe('createSuggestsApplication', () => {
 
   it('shows namespace labeling guidance with a Sync resources action for push model', () => {
     const alerts: TopologyAlert[] = []
-    const node = createAppSetNode({ specs: { isAppSetPullModel: false } })
+    const node = createAppSetNode({ specs: { appSetModelType: AppSetModelType.manifestPushModel } })
     createSuggestsApplication(
       node,
       createFilteredError(
@@ -138,7 +139,7 @@ describe('createSuggestsApplication', () => {
 
   it('adds Sync resources and View documentation actions for forbidden sync alerts on pull model', () => {
     const alerts: TopologyAlert[] = []
-    const node = createAppSetNode({ specs: { isAppSetPullModel: true } })
+    const node = createAppSetNode({ specs: { appSetModelType: AppSetModelType.manifestPullModel } })
     createSuggestsApplication(
       node,
       createFilteredError(
@@ -160,7 +161,7 @@ describe('createSuggestsApplication', () => {
     const alerts: TopologyAlert[] = []
     const node = createAppSetNode({
       specs: {
-        isAppSetPullModel: true,
+        appSetModelType: AppSetModelType.manifestPullModel,
         appSetClusters: [
           { name: 'local-cluster', url: 'https://api.hub.example.com' },
           { name: 'spoke', url: 'https://api.spoke.example.com' },

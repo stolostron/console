@@ -27,13 +27,13 @@ export const analyzeTopologyApplications = async (
     return []
   }
 
-  const { appMap, badResourceMap, hasApplicationIssues, appsetClusters, isAppSetPullModel } = health
+  const { appMap, badResourceMap, hasApplicationIssues, appsetClusters, isAppSetManifestPullModel } = health
   const namespace = appSet.namespace
 
   /////////////////////////////////////////////
   // get condition errors of applications in appMap
   /////////////////////////////////////////////
-  if (isAppSetPullModel) {
+  if (isAppSetManifestPullModel) {
     const entries = Object.entries(appMap).slice(0, MAX_PULL_APP_FETCHES)
     await Promise.all(
       entries.map(async ([mapKey, app]) => {

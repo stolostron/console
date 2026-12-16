@@ -1,5 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { t } from '~/lib/test-helpers'
+import { AppSetModelType } from '~/resources'
 import {
   analyzeTopologyHealth,
   APP_SET_APPS_SYNC_GRACE_PERIOD_MS,
@@ -153,7 +154,7 @@ describe('createSuggestsHealth', () => {
         })),
         appSetClusters: [{ name: CLUSTER_NAME, url: clusterServer }],
         appSetAppsFirstSeenAt: undefined,
-        isAppSetPullModel: true,
+        appSetModelType: AppSetModelType.manifestPullModel,
       },
     })
     const deployment = outOfSyncDeployment(resourceNamespace)
@@ -182,7 +183,7 @@ describe('createSuggestsHealth', () => {
           { name: CLUSTER_NAME, url: 'https://api.first.example.com:6443' },
           { name: 'second', url: 'https://api.second.example.com:6443' },
         ],
-        isAppSetPullModel: true,
+        appSetModelType: AppSetModelType.manifestPullModel,
       },
     })
     const deployments = [

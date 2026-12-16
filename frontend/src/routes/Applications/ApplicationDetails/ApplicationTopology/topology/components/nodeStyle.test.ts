@@ -1,5 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { cleanResults } from '../../../../../../lib/test-shots'
+import { AppSetModelType } from '~/resources'
 
 jest.mock('@patternfly/react-topology', () => ({
   NodeStatus: {
@@ -167,14 +168,23 @@ describe('nodeStyle tests', () => {
     ).toBe('Application Set')
     expect(
       nodeStyleAPI.getNodeStyle(
-        { uid: 'u', name: 'as', namespace: 'ns', type: 'applicationset', specs: { isAppSetPullModel: true } },
+        { uid: 'u', name: 'as', namespace: 'ns', type: 'applicationset', specs: { appSetModelType: AppSetModelType.manifestPullModel } },
         undefined
       ).label
-    ).toBe('Pull Application Set')
+    ).toBe('Manifest Pull Application Set')
     expect(
-      nodeStyleAPI.getNodeStyle({ uid: 'u', name: 'as', namespace: 'ns', type: 'applicationset', specs: {} }, undefined)
+      nodeStyleAPI.getNodeStyle(
+        {
+          uid: 'u',
+          name: 'as',
+          namespace: 'ns',
+          type: 'applicationset',
+          specs: { appSetModelType: AppSetModelType.manifestPushModel },
+        },
+        undefined
+      )
         .label
-    ).toBe('Push Application Set')
+    ).toBe('Manifest Push Application Set')
   })
 
   test('placementDecision and default type labels', () => {

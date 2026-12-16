@@ -177,18 +177,13 @@ func (e *Engine) applicationClusters(obj map[string]any, typ string, local *Clus
 		return []string{e.argoCluster(obj, clusters)}
 	case kindAppSet:
 		key := appSetMapKey(metaNamespace(obj), metaName(obj))
-		if isArgoPullModel(obj) {
+		modelType := e.getAppSetModelType(obj)
+		if modelType == manifestPullModel || modelType == agentPullModel {
 			return argoPullModelClusters(e.pulledAppSetMap[key])
 		}
-		return e.argoPushModelClusters(e.appSetAppsMap[key], local, clusters)
+		return e.argoPushModelClusters(e.appSetAppsMap[key], modelType, local, clusters)
 	}
 	return []string{e.hubClusterName()}
-}
-
-// isArgoPullModel returns true if the ApplicationSet uses OCM pull-model
-// (apps.open-cluster-management.io/ocm-managed-cluster annotation on the template).
-func isArgoPullModel(obj map[string]any) bool {
-	return nestedString(obj, "spec", "template", "metadata", "annotations", "apps.open-cluster-management.io/ocm-managed-cluster") != ""
 }
 
 // argoPullModelClusters collects unique cluster names from Search items for
@@ -205,20 +200,18 @@ func argoPullModelClusters(apps []map[string]any) []string {
 
 // argoPushModelClusters resolves target clusters for push-model ApplicationSet
 // child Applications by inspecting each child's spec.destination.
-func (e *Engine) argoPushModelClusters(resources []map[string]any, local *Cluster, managed []Cluster) []string {
+func (e *Engine) argoPushModelClusters(resources []map[string]any, modelType string, local *Cluster, managed []Cluster) []string {
 	set := map[string]struct{}{}
 	localName := ""
 	if local != nil {
 		localName = local.Name
 	}
 	for _, resource := range resources {
-		// old push model saved cluster here: status.cluster
-		// but new agent push model uses spec.destination with agentName query param
-		clusterHint := nestedString(resource, "status", "cluster")
 		dest := nestedMap(resource, "spec", "destination")
 		destName := strVal(dest["name"])
 		destServer := strVal(dest["server"])
-		if clusterHint == "" {
+		clusterHint := nestedString(resource, "status", "cluster")
+		if modelType == agentPushModel {
 			clusterHint = argoAgentName(destServer)
 		}
 		isRemote := clusterHint != ""

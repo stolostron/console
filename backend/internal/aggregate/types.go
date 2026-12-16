@@ -5,7 +5,15 @@ package aggregate
 
 import (
 	"encoding/json"
+	"net/url"
 	"strings"
+)
+
+const (
+	manifestPushModel = "manifestPushModel" // manifest push appset
+	manifestPullModel = "manifestPullModel" // manifest pull appset
+	agentPushModel    = "agentPushModel"    // agent push appset
+	agentPullModel    = "agentPullModel"    // agent pull appset
 )
 
 const (
@@ -77,13 +85,13 @@ const (
 // Cache bucket keys for Engine.cache. Each bucket holds a different category
 // of application, split into local (hub informer) and remote (Search API) sources.
 const (
-	cacheAppSet       = "appset"         // Argo CD ApplicationSets (local informer only)
-	cacheLocalArgo    = "localArgoApps"  // Argo CD Applications discovered from hub informer
-	cacheRemoteArgo   = "remoteArgoApps" // Argo CD Applications discovered from Search
-	cacheLocalOCP     = "localOCPApps"   // OCP workloads on the hub cluster (from Search)
-	cacheRemoteOCP    = "remoteOCPApps"  // OCP workloads on managed clusters (from Search)
-	cacheLocalSys     = "localSysApps"   // system-namespace OCP workloads on the hub (from Search)
-	cacheRemoteSys    = "remoteSysApps"  // system-namespace OCP workloads on managed clusters (from Search)
+	cacheAppSet     = "appset"         // Argo CD ApplicationSets (local informer only)
+	cacheLocalArgo  = "localArgoApps"  // Argo CD Applications discovered from hub informer
+	cacheRemoteArgo = "remoteArgoApps" // Argo CD Applications discovered from Search
+	cacheLocalOCP   = "localOCPApps"   // OCP workloads on the hub cluster (from Search)
+	cacheRemoteOCP  = "remoteOCPApps"  // OCP workloads on managed clusters (from Search)
+	cacheLocalSys   = "localSysApps"   // system-namespace OCP workloads on the hub (from Search)
+	cacheRemoteSys  = "remoteSysApps"  // system-namespace OCP workloads on managed clusters (from Search)
 )
 
 // cacheKeys lists every cache bucket in the order they are merged when
@@ -224,6 +232,7 @@ type UIData struct {
 	AppClusterStatuses  []StatusMap `json:"appClusterStatuses"`
 	AppSetPlacementData []any       `json:"appSetPlacementData"`
 	AppSetApps          []string    `json:"appSetApps"`
+	AppSetModelType     string      `json:"appSetModelType,omitempty"`
 }
 
 // cloneMap returns a shallow copy of the map (top-level keys only).
@@ -458,4 +467,37 @@ func apiGroup(apiVersion string) string {
 		return apiVersion[:i]
 	}
 	return ""
+}
+
+func isAgentPushModelApplication(app map[string]any) bool {
+	dest := nestedMap(app, "spec", "destination")
+	destServer := strVal(dest["server"])
+	if !strings.Contains(destServer, argoAgentPrincipalResourceProxyURL) {
+		return false
+	}
+	serverURL, err := url.Parse(destServer)
+	if err != nil {
+		return false
+	}
+	return serverURL.Query().Get("agentName") != ""
+}
+
+func (e *Engine) getAppSetModelType(obj map[string]any) string {
+	key := appSetMapKey(metaNamespace(obj), metaName(obj))
+	appSetApps := e.appSetAppsMap[key]
+	if nestedString(obj, "spec", "template", "metadata", "annotations", "apps.open-cluster-management.io/ocm-managed-cluster") != "" {
+		return manifestPullModel
+	}
+	for _, app := range appSetApps {
+		if nestedString(app, "status", "cluster") != "" {
+			return manifestPushModel
+		}
+	}
+	for _, app := range appSetApps {
+		if isAgentPushModelApplication(app) {
+			return agentPushModel
+		}
+	}
+	// Agent pull ApplicationSets have no field that identifies their model.
+	return agentPullModel
 }

@@ -1,5 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import type { TFunction } from 'i18next'
+import { AppSetModelType } from '~/resources'
 import type { ArgoApplication } from '~/resources'
 import type { IResource } from '../../../../../resources'
 import type { AppSetCluster, ArgoAppResource, PulseColor, TopologyNode } from '../types'
@@ -37,7 +38,7 @@ export interface AnalyzeTopologyHealthResult {
   unhealthyClusterSet: Set<string>
   hasApplicationIssues: boolean
   appsetClusters: string[]
-  isAppSetPullModel: boolean
+  isAppSetManifestPullModel: boolean
   /** False when there are no health/sync/deploy issues to continue analyzing. */
   shouldContinue: boolean
 }
@@ -60,7 +61,7 @@ export const analyzeTopologyHealth = (
   const clusterServers = new Map(clusters.filter(({ url }) => isLoginEndpoint(url)).map(({ name, url }) => [name, url]))
   const targetsByCluster = new Map<string, SyncAlertTarget[]>()
   const sortedClusterNames = [...appsetClusters].sort((a, b) => b.length - a.length)
-  const isAppSetPullModel = Boolean(appSet.specs.isAppSetPullModel)
+  const isAppSetManifestPullModel = appSet.specs.appSetModelType === AppSetModelType.manifestPullModel
 
   /////////////////////////////////////////////
   // create alert for unhealthy/unsynced applications and deployment resources
@@ -162,7 +163,7 @@ export const analyzeTopologyHealth = (
       unhealthyClusterSet,
       hasApplicationIssues,
       appsetClusters,
-      isAppSetPullModel,
+      isAppSetManifestPullModel,
       shouldContinue: false,
     }
   }
@@ -182,7 +183,7 @@ export const analyzeTopologyHealth = (
     unhealthyClusterSet,
     hasApplicationIssues,
     appsetClusters,
-    isAppSetPullModel,
+    isAppSetManifestPullModel,
     shouldContinue: true,
   }
 }
@@ -222,7 +223,7 @@ export const createSuggestsHealth = (
   alerts: TopologyAlert[],
   t: TFunction
 ): void => {
-  const { syncAlerts, appsetClusters, isAppSetPullModel, unhealthyClusterSet } = health
+  const { syncAlerts, appsetClusters, isAppSetManifestPullModel, unhealthyClusterSet } = health
   const appSetApps = (appSet.specs.appSetApps as unknown[] | undefined) ?? []
   const hasApps = appSetApps.length !== 0
   const isCreating = Boolean(appSet.specs.isCreating)
@@ -259,7 +260,7 @@ export const createSuggestsHealth = (
     pushSyncAlert(
       t('Some resources are not healthy or synced on these clusters'),
       getConsolidatedSyncStatus(healthSyncKeys),
-      buildConsolidatedSyncDescription(syncAlerts, isAppSetPullModel, t),
+      buildConsolidatedSyncDescription(syncAlerts, isAppSetManifestPullModel, t),
       appSet,
       alerts,
       t
@@ -415,11 +416,11 @@ const getConsolidatedSyncStatus = (healthSyncKeys: string[]): PulseColor => {
 }
 
 const getSyncAlertSuggestionBullets = (
-  isPullModel: boolean,
+  isManifestPullModel: boolean,
   syncAlerts: SyncAlertEntry[],
   t: TFunction
 ): IBulletDescription[] =>
-  isPullModel
+  isManifestPullModel
     ? [
         {
           title: t(
@@ -452,7 +453,7 @@ const getSyncAlertSuggestionBullets = (
 
 const buildConsolidatedSyncDescription = (
   syncAlerts: SyncAlertEntry[],
-  isPullModel: boolean,
+  isManifestPullModel: boolean,
   t: TFunction
 ): TopologyAlertDescription => {
   const byHealthSyncKey = new Map<string, { kinds: Set<string>; clusters: Set<string> }>()
@@ -478,7 +479,7 @@ const buildConsolidatedSyncDescription = (
           title: formatKindList([...kinds], t),
           content: formatClusterListContent([...clusters], t),
         },
-        ...(healthSyncKey !== 'Progressing' ? getSyncAlertSuggestionBullets(isPullModel, syncAlerts, t) : []),
+        ...(healthSyncKey !== 'Progressing' ? getSyncAlertSuggestionBullets(isManifestPullModel, syncAlerts, t) : []),
       ],
     }
   }
@@ -492,7 +493,7 @@ const buildConsolidatedSyncDescription = (
       }
     }),
     ...(sortedKeys.some((healthSyncKey) => healthSyncKey !== 'Progressing')
-      ? getSyncAlertSuggestionBullets(isPullModel, syncAlerts, t)
+      ? getSyncAlertSuggestionBullets(isManifestPullModel, syncAlerts, t)
       : []),
   ]
 

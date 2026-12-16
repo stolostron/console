@@ -1,4 +1,5 @@
 /* Copyright Contributors to the Open Cluster Management project */
+import { AppSetModelType } from '~/resources'
 import type { TopologyNode } from '../../types'
 import type { IFilteredConditionError, IResourcesWithStatus } from '../utils'
 
@@ -99,7 +100,7 @@ export const createAppSetNode = (overrides: Partial<TopologyNode> = {}): Topolog
         },
       ],
       appSetClusters: [{ name: CLUSTER_NAME }],
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       clusterNames: [CLUSTER_NAME],
       ...(specsOverrides as object),
     },

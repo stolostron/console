@@ -1,6 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import { nockSearch } from '../../../../../lib/nock-util'
+import { AppSetModelType } from '~/resources'
 import { getAppSetAppsFirstSeenAt, getAppSetTopology, openArgoCDURL, openRouteURL } from './topologyAppSet'
 import i18next, { TFunction } from 'i18next'
 import type { ApplicationModel, ExtendedTopology } from '../types'
@@ -269,7 +270,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [{ metadata: { name: 'test-appset-local-cluster' }, spec: {} }] as any,
     }
@@ -331,7 +332,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [{ metadata: { name: 'test-appset-no-placement-local-cluster' }, spec: {} }] as any,
     }
@@ -368,7 +369,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [{ metadata: { name: 'test-appset-repo-type-local-cluster' }, spec: {} }] as any,
     })
@@ -457,7 +458,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }, { name: 'managed-cluster-1' }],
       appSetApps: [
         { metadata: { name: 'test-appset-multi-local-cluster' }, spec: {} },
@@ -503,7 +504,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }, { name: 'managed-cluster-1' }],
       appSetApps: [
         {
@@ -599,7 +600,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [{ metadata: { name: 'test-appset-status-local-cluster' }, spec: {} }] as any,
       appStatusByNameMap: {
@@ -643,7 +644,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [],
     }
@@ -684,7 +685,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'managed-cluster-1', url: 'https://api.managed.example.com' }],
       appSetApps: [
         {
@@ -741,7 +742,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [{ metadata: { name: 'test-appset-pullmodel-local-cluster' }, spec: {} }] as any,
     }
@@ -837,7 +838,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'managed-cluster-1' }],
       appSetApps: [{ metadata: { name: 'test-pullmodel-crd-managed-cluster-1' }, spec: {} }] as any,
     }
@@ -918,7 +919,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'managed-cluster-1' }],
       appSetApps: [{ metadata: { name: 'test-pullmodel-status-managed-cluster-1' }, spec: {} }] as any,
     }
@@ -965,7 +966,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }, { name: 'managed-cluster-1' }],
       appSetApps: [{ metadata: { name: 'test-appset-filtered-local-cluster' }, spec: {} }] as any,
     }
@@ -1005,7 +1006,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [{ metadata: { name: 'test-appset-type-filtered-local-cluster' }, spec: {} }] as any,
     }
@@ -1092,7 +1093,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'cluster-1' }, { name: 'cluster-2' }],
       appSetApps: [
         {
@@ -1155,7 +1156,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'cluster-1' }],
       appSetApps: [
         {
@@ -1186,7 +1187,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'cluster-1' }],
       appSetApps: [] as any,
     }
@@ -1250,7 +1251,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'managed-1' }],
       appSetApps: [
         {
@@ -1326,7 +1327,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'cluster-1' }, { name: 'cluster-2' }],
       appSetApps: [
         {
@@ -1404,7 +1405,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [
         { metadata: { name: 'test-appset-app-filter-local-cluster-app1' }, spec: {} },
@@ -1500,7 +1501,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [{ metadata: { name: 'vm-appset-local-cluster' }, spec: {} }] as any,
     }
@@ -1590,7 +1591,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [{ metadata: { name: 'vmi-appset-local-cluster' }, spec: {} }] as any,
     }
@@ -1682,7 +1683,7 @@ describe('getAppSetTopology', () => {
       isAppSet: true,
       isOCPApp: false,
       isFluxApp: false,
-      isAppSetPullModel: true,
+      appSetModelType: AppSetModelType.manifestPullModel,
       appSetClusters: [{ name: 'local-cluster' }],
       appSetApps: [{ metadata: { name: 'ds-appset-local-cluster' }, spec: {} }] as any,
     }

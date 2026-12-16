@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next'
 import jsYaml from 'js-yaml'
 import stringSimilarity from 'string-similarity'
 import { DOC_LINKS } from '~/lib/doc-util'
-import type { ApplicationSet, ArgoApplication } from '~/resources'
+import { AppSetModelType, type ApplicationSet, type ArgoApplication } from '~/resources'
 import { getAppTargetCluster } from '../model/topologyUtils'
 import type { AppSetCluster, TopologyNode } from '../types'
 import type { IFilteredConditionError, TopologyAlert } from './analyzeTopology'
@@ -117,7 +117,10 @@ const getDestinationApiServer = (node: TopologyNode, { resource }: IFilteredCond
 
   const clusters = (node.specs.appSetClusters ?? []) as AppSetCluster[]
   const target =
-    node.specs.isAppSetPullModel && destination.server === 'https://kubernetes.default.svc' ? {} : destination
+    node.specs.appSetModelType === AppSetModelType.manifestPullModel &&
+    destination.server === 'https://kubernetes.default.svc'
+      ? {}
+      : destination
   const clusterName = getAppTargetCluster(target, clusters, resource.metadata?.name)
   const server = clusters.find(({ name }) => name === clusterName)?.url
   return isLoginEndpoint(server) ? server : undefined
@@ -368,7 +371,7 @@ export const createSuggestsApplication = (
             type: TopologyAlertActionType.syncResources,
             node,
           },
-          ...(node.specs.isAppSetPullModel === true
+          ...(node.specs.appSetModelType === AppSetModelType.manifestPullModel
             ? [
                 {
                   label: t('View documentation'),

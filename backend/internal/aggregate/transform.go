@@ -500,8 +500,10 @@ func (e *Engine) addUIData(items []App) []App {
 		out[i] = item
 		apps := []string{}
 		placement := []any{"", []string{}}
+		appSetModelType := ""
 		if kindOf(item.Object) == "ApplicationSet" {
 			placement = e.appSetPlacementData(item.Object, argoAppSets)
+			appSetModelType = e.getAppSetModelType(item.Object)
 			if list := e.appSetAppsMap[appSetMapKey(metaNamespace(item.Object), metaName(item.Object))]; list != nil {
 				for _, app := range list {
 					apps = append(apps, metaName(app))
@@ -513,6 +515,7 @@ func (e *Engine) addUIData(items []App) []App {
 			AppClusterStatuses:  []StatusMap{item.Transform.Statuses},
 			AppSetPlacementData: placement,
 			AppSetApps:          apps,
+			AppSetModelType:     appSetModelType,
 		}
 		if out[i].Transform.Clusters == nil {
 			out[i].UIData.ClusterList = []string{}

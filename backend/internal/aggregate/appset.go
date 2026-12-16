@@ -36,7 +36,7 @@ type resultAppSetData struct {
 	PlacementDecision  map[string]any           `json:"placementDecision,omitempty"`
 	AppSetApps         []map[string]any         `json:"appSetApps"`
 	AppStatusByNameMap map[string]AppHealthSync `json:"appStatusByNameMap"`
-	IsAppSetPullModel  bool                     `json:"isAppSetPullModel"`
+	AppSetModelType    string                   `json:"appSetModelType"`
 }
 
 // ============================================================================
@@ -213,7 +213,7 @@ func (h *Handler) appSetData(w http.ResponseWriter, r *http.Request, token strin
 		PlacementDecision:  placementDecision,
 		AppSetApps:         appSetApps,
 		AppStatusByNameMap: statusByName,
-		IsAppSetPullModel:  isArgoPullModel(appset, appSetApps),
+		AppSetModelType:    h.Engine.getAppSetModelType(appset),
 	})
 }
 
