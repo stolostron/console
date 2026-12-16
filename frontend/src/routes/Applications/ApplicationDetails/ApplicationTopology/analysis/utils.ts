@@ -53,7 +53,10 @@ export const isDuplicateClusterNamesError = (reason: string, message: string): b
   (reason === APPLICATION_VALIDATION_REASON || reason === INVALID_SPEC_REASON) &&
   DUPLICATE_CLUSTER_NAMES_PATTERN.test(message.trim())
 
-export const getDuplicateClusterNamesSuggestions = (t: TFunction): IBulletDescription[] => [
+export const getDuplicateClusterNamesSuggestions = (
+  t: TFunction,
+  argoNamespace = 'openshift-gitops'
+): IBulletDescription[] => [
   {
     title: createElement(Trans, {
       i18nKey:
@@ -64,14 +67,16 @@ export const getDuplicateClusterNamesSuggestions = (t: TFunction): IBulletDescri
   },
   {
     title: t('To list these secrets, login to your hub cluster and run this command:'),
-    command: ["oc get secrets -n openshift-gitops -o name | grep 'application-manager-cluster-secret$'"],
+    command: [
+      `oc get secrets -n ${quoteShellArgument(argoNamespace)} -o name | grep 'application-manager-cluster-secret$'`,
+    ],
   },
   {
     title: t(
       'You will need to delete the Push Application Sets that use these secrets. Then delete the secrets by logining into your hub cluster and running this command, then resynchronize the Application Set:'
     ),
     command: [
-      'oc get secrets -n openshift-gitops -o name | grep \'application-manager-cluster-secret$\' | while IFS= read -r secret; do oc delete -n openshift-gitops "$secret"; done',
+      `oc get secrets -n ${quoteShellArgument(argoNamespace)} -o name | grep 'application-manager-cluster-secret$' | while IFS= read -r secret; do oc delete -n ${quoteShellArgument(argoNamespace)} "$secret"; done`,
     ],
   },
   { title: t('Manifest Pull Application Sets should continue to work.') },

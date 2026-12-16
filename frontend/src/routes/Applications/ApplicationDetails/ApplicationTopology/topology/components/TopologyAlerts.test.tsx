@@ -102,7 +102,7 @@ describe('TopologyAlerts', () => {
 
     expect(screen.getByText('Argo CD ManifestWork pull', { selector: 'strong' })).toBeInTheDocument()
     expect(screen.getByText('Argo CD Agent pull', { selector: 'strong' })).toBeInTheDocument()
-    expect(screen.getByText('requires a GitOps operator on each remote cluster.', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('will require a GitOps operator on each remote cluster.', { exact: false })).toBeInTheDocument()
   })
 
   it('copies a command bullet and invokes its inline sync action', async () => {
@@ -143,8 +143,8 @@ describe('TopologyAlerts', () => {
     expect(onSyncResources).toHaveBeenCalledWith(node)
   })
 
-  it('renders command text at 9pt and scrolls after three lines', async () => {
-    const command = 'line one\nline two\nline three\nline four'
+  it('renders command text at 9pt and scrolls after five lines', async () => {
+    const command = 'line one\nline two\nline three\nline four\nline five\nline six'
     render(
       <TopologyAlerts
         alerts={[
@@ -167,7 +167,7 @@ describe('TopologyAlerts', () => {
     expect(commandText).toHaveStyle({
       fontSize: '9pt',
       lineHeight: '1.2',
-      maxHeight: 'calc(3 * 1.2em)',
+      maxHeight: 'calc(5 * 1.2em)',
       overflowY: 'auto',
     })
   })

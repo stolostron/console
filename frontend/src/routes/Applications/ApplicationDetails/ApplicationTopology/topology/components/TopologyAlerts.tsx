@@ -453,10 +453,16 @@ export function TopologyAlerts({
                                     <ClipboardCopyButton
                                       id={`copy-${commandId}`}
                                       aria-label={t('Copy to clipboard')}
-                                      onClick={() => {
-                                        void navigator.clipboard.writeText(content.join('\n'))
-                                        setCopiedCommandId(commandId)
-                                        window.setTimeout(() => setCopiedCommandId(undefined), 2000)
+                                      onClick={async () => {
+                                        try {
+                                          await navigator.clipboard.writeText(content.join('\n'))
+                                          setCopiedCommandId(commandId)
+                                          window.setTimeout(() => setCopiedCommandId(undefined), 2000)
+                                        } catch {
+                                          setCopiedCommandId((current) =>
+                                            current === commandId ? undefined : current,
+                                          )
+                                        }
                                       }}
                                       exitDelay={500}
                                       variant="plain"

@@ -91,6 +91,18 @@ export const createSuggestsGitOpsCluster = (
     const singleError = { ...filteredError, errors: [error] }
 
     if (hasOldGitopsClusterSecret(message)) {
+      const clusterName = message
+        .slice(
+          message.toLowerCase().indexOf(OLD_GITOPS_CLUSTER_SECRET_MESSAGE.toLowerCase()) +
+            OLD_GITOPS_CLUSTER_SECRET_MESSAGE.length
+        )
+        .trim()
+      const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
+      const jqClusterFilter =
+        '.items[] | select(.metadata.labels["argocd.argoproj.io/secret-type"] == "cluster" and (.data.name // "" | @base64d) == $clusterName)'
+      const targetSecrets = clusterName
+        ? `oc get secrets -n openshift-gitops -l argocd.argoproj.io/secret-type=cluster -o json |\n  jq -r --arg clusterName ${shellQuote(clusterName)} '${jqClusterFilter}'`
+        : ''
       const suggestions = [
         {
           title: createElement(Trans, {
@@ -101,20 +113,26 @@ export const createSuggestsGitOpsCluster = (
           content: [],
         },
         {
-          title: t('To list these secrets, login to your hub cluster and run this command:'),
-          command: ['oc get secrets -n openshift-gitops -l argocd.argoproj.io/secret-type=cluster --show-labels'],
+          title: t(
+            'To list the conflicting cluster secrets for {{clusterName}}, login to your hub cluster and run this command:',
+            {
+              clusterName,
+            }
+          ),
+          command: targetSecrets ? [`${targetSecrets} | jq -r '.metadata.name'`] : [],
         },
         {
           title: t(
             'You will need to delete the Application Sets that use these secrets. Then delete the secrets by logining into your hub cluster and running this command, then resynchronize the Application Set:'
           ),
-          command: [
-            `oc get secrets -n openshift-gitops -l argocd.argoproj.io/secret-type=cluster -o json |
-  jq -r '.items[].metadata.name' |
+          command: targetSecrets
+            ? [
+                `${targetSecrets} | jq -r '.metadata.name' |
   while IFS= read -r secret; do
     [ -n "$secret" ] && oc delete secret "$secret" -n openshift-gitops
   done`,
-          ],
+              ]
+            : [],
         },
         {
           title: t('Manifest Pull Application Sets should continue to work.'),
@@ -275,7 +293,11 @@ export const missingAppSetPlacementAlert = (
     t('ApplicationSet Placement Missing'),
     'red',
     {
-      message: t("Cannot find '{{placement}}' on {{clusterName}}", { placement: placementName, clusterName }),
+      message: t("Cannot find placement '{{placement}}' in namespace '{{namespace}}' on {{clusterName}}", {
+        placement: placementName,
+        namespace: appSet.namespace,
+        clusterName,
+      }),
       bullets: [
         {
           title: t(

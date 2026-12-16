@@ -6,6 +6,7 @@ package aggregate
 import (
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -493,10 +494,8 @@ func (e *Engine) getAppSetModelType(obj map[string]any) string {
 			return manifestPushModel
 		}
 	}
-	for _, app := range appSetApps {
-		if isAgentPushModelApplication(app) {
-			return agentPushModel
-		}
+	if slices.ContainsFunc(appSetApps, isAgentPushModelApplication) {
+		return agentPushModel
 	}
 	// Agent pull ApplicationSets have no field that identifies their model.
 	return agentPullModel
