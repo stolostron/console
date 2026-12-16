@@ -14,6 +14,13 @@ module.exports = function (env: any, argv: { hot?: boolean; mode: string | undef
   const locales = supportedLanguages
   const config: Configuration = {
     entry: {},
+    // Plugins always run with NODE_ENV=production, even when served locally in development
+    // mode. Rspack derives its built-in `process.env.NODE_ENV` define from this option
+    // (defaulting it to the `mode`), which must match — otherwise rspack warns about
+    // conflicting DefinePlugin values on every dev build.
+    optimization: {
+      nodeEnv: 'production',
+    },
     resolve: {
       extensions: ['.ts', '.tsx', '.js', '.jsx'],
       fallback: {
@@ -98,8 +105,9 @@ module.exports = function (env: any, argv: { hot?: boolean; mode: string | undef
     },
     plugins: [
       new rspack.NormalModuleReplacementPlugin(/media\/suggest\.css$/, path.resolve(__dirname, '../src/empty.css')),
+      // NOTE: `process.env.NODE_ENV` is defined via `optimization.nodeEnv` above, not here —
+      // defining it in both places makes rspack warn about conflicting DefinePlugin values.
       new rspack.DefinePlugin({
-        'process.env.NODE_ENV': JSON.stringify('production'),
         'process.env.REACT_APP_BACKEND_PATH': JSON.stringify('/multicloud'),
         'process.env.MODE': JSON.stringify('plugin'),
         'process.env.PLUGIN_PROXY_PATH': JSON.stringify(`/api/proxy/plugin/${env.plugin}/console`),
