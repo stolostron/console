@@ -84,7 +84,7 @@ export function DependencyHealthCell({
   )
 
   const content = (
-    <Flex display={{ default: 'inlineFlex' }} spaceItems={{ default: 'spaceItemsSm' }}>
+    <Flex display={{ default: 'inlineFlex' }} flexWrap={{ default: 'nowrap' }} spaceItems={{ default: 'spaceItemsSm' }}>
       <FlexItem>{iconWithTooltip}</FlexItem>
       <FlexItem>
         {destination ? (

@@ -36,6 +36,8 @@ describe('create policy set', () => {
         // set label expression value
         cy.get('#values').click()
         cy.get('#us-east-1').click()
+        // Close dropdown
+        cy.press(Cypress.Keyboard.Keys.ESC)
 
         cy.contains('Next').click()
     })

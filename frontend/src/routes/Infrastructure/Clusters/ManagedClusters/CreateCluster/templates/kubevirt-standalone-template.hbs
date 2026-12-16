@@ -1,0 +1,278 @@
+{{! CAPOA + CAPK standalone OpenShift on OpenShift Virtualization (pod networking MVP).
+    Golden reference: rlobillo/cnv-ci manifests/caas/nested-cluster.yaml (capoa-kubevirt branch).
+    CCM defaults off until CNV-100118 / CNV-100829. Bridge networking out of MVP. }}
+{{#*inline "kubevirtVmSpec"}}
+      virtualMachineBootstrapCheck:
+        checkStrategy: none
+      virtualMachineTemplate:
+        metadata:
+          namespace: '{{#if externalInfraNamespace}}{{{externalInfraNamespace}}}{{else}}{{{namespace}}}{{/if}}'
+        spec:
+          dataVolumeTemplates:
+          - metadata:
+              name: rootdisk
+            spec:
+              source:
+                pvc:
+                  name: '{{{goldenImagePvc}}}'
+                  namespace: '{{#if externalInfraNamespace}}{{{externalInfraNamespace}}}{{else}}{{{namespace}}}{{/if}}'
+              storage:
+                accessModes:
+                - ReadWriteMany
+                resources:
+                  requests:
+                    storage: {{{diskSize}}}Gi
+                storageClassName: {{{yamlDoubleQuoted storageClass}}}
+                volumeMode: Block
+          runStrategy: Always
+          template:
+            metadata:
+              annotations:
+                kubevirt.io/allow-pod-bridge-network-live-migration: ""
+            spec:
+              evictionStrategy: LiveMigrateIfPossible
+              domain:
+                cpu:
+                  cores: {{{cores}}}
+                devices:
+                  disks:
+                  - disk:
+                      bus: virtio
+                    name: rootdisk
+                  interfaces:
+                  - bridge: {}
+                    name: default
+                memory:
+                  guest: {{{memory}}}Gi
+              networks:
+              - name: default
+                pod: {}
+              volumes:
+              - dataVolume:
+                  name: rootdisk
+                name: rootdisk
+{{/inline}}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: '{{{namespace}}}'
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pull-secret
+  namespace: '{{{namespace}}}'
+type: kubernetes.io/dockerconfigjson
+stringData:
+  {{#if showSecrets}}
+  '.dockerconfigjson': |-
+    {{{pullSecret}}}
+  {{else}}
+  '.dockerconfigjson': #injected on create
+  {{/if}}
+{{#if (and kubeconfig externalInfraNamespace)}}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: infra-cluster-credentials
+  namespace: '{{{namespace}}}'
+type: Opaque
+stringData:
+  {{#if showSecrets}}
+  kubeconfig: |
+    {{{kubeconfig}}}
+  {{else}}
+  kubeconfig: #injected on create
+  {{/if}}
+{{/if}}
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: '{{{clusterName}}}'
+  namespace: '{{{namespace}}}'
+  {{#if clusterSet}}
+  labels:
+    cluster.open-cluster-management.io/clusterset: '{{{clusterSet}}}'
+  {{/if}}
+spec:
+  clusterNetwork:
+    pods:
+      cidrBlocks:
+      - '{{clusterNetworkCidr}}'
+    services:
+      cidrBlocks:
+      - '{{serviceNetworkCidr}}'
+  controlPlaneRef:
+    apiGroup: controlplane.cluster.x-k8s.io
+    kind: OpenshiftAssistedControlPlane
+    name: '{{{clusterName}}}'
+  infrastructureRef:
+    apiGroup: infrastructure.cluster.x-k8s.io
+    kind: KubevirtCluster
+    name: '{{{clusterName}}}'
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1alpha1
+kind: KubevirtCluster
+metadata:
+  name: '{{{clusterName}}}'
+  namespace: '{{{namespace}}}'
+spec:
+  controlPlaneServiceTemplate:
+    spec:
+      type: ClusterIP
+  {{#if (and kubeconfig externalInfraNamespace)}}
+  infraClusterSecretRef:
+    name: infra-cluster-credentials
+    namespace: '{{{namespace}}}'
+  {{/if}}
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1alpha1
+kind: KubevirtMachineTemplate
+metadata:
+  name: '{{{clusterName}}}-controlplane'
+  namespace: '{{{namespace}}}'
+spec:
+  template:
+    spec:
+{{> kubevirtVmSpec diskSize=cpDiskSize storageClass=cpStorageClass cores=cpCores memory=cpMemory goldenImagePvc=goldenImagePvc externalInfraNamespace=externalInfraNamespace namespace=namespace}}
+---
+apiVersion: controlplane.cluster.x-k8s.io/v1alpha3
+kind: OpenshiftAssistedControlPlane
+metadata:
+  name: '{{{clusterName}}}'
+  namespace: '{{{namespace}}}'
+spec:
+  distributionVersion: "{{{distributionVersion}}}"
+  upgradePolicy: Unrestricted
+  replicas: {{{controlPlaneReplicas}}}
+  machineTemplate:
+    metadata:
+      labels:
+        cluster.x-k8s.io/cluster-name: '{{{clusterName}}}'
+    infrastructureRef:
+      apiGroup: infrastructure.cluster.x-k8s.io
+      kind: KubevirtMachineTemplate
+      name: '{{{clusterName}}}-controlplane'
+  config:
+    clusterName: '{{{clusterName}}}'
+    baseDomain: {{{baseDomain}}}
+    mastersSchedulable: {{#if mastersSchedulable}}true{{else}}false{{/if}}
+    pullSecretRef:
+      name: pull-secret
+    sshAuthorizedKey: {{{yamlDoubleQuoted ssh-publickey}}}
+    cloudControllerManager:
+      enabled: {{#if enableCCM}}true{{else}}false{{/if}}
+    {{#if enableCSI}}
+    csiDriver:
+      enabled: true
+      {{#if csiStorageClass}}
+      infraStorageClass: {{{csiStorageClass}}}
+      {{/if}}
+    {{else}}
+    csiDriver:
+      enabled: false
+    {{/if}}
+  openshiftAssistedConfigSpec:
+    pullSecretRef:
+      name: pull-secret
+    sshAuthorizedKey: {{{yamlDoubleQuoted ssh-publickey}}}
+{{#each workerGroups}}
+{{!-- Bound cluster+worker-group ids to the 63-char Kubernetes DNS label limit. --}}
+---
+apiVersion: bootstrap.cluster.x-k8s.io/v1alpha2
+kind: OpenshiftAssistedConfigTemplate
+metadata:
+  name: '{{toK8sDnsLabel @root.clusterName this.workerGroupName}}'
+  namespace: '{{{@root.namespace}}}'
+spec:
+  template:
+    spec:
+      pullSecretRef:
+        name: pull-secret
+      sshAuthorizedKey: {{{yamlDoubleQuoted @root.[ssh-publickey]}}}
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1alpha1
+kind: KubevirtMachineTemplate
+metadata:
+  name: '{{toK8sDnsLabel @root.clusterName this.workerGroupName}}'
+  namespace: '{{{@root.namespace}}}'
+spec:
+  template:
+    spec:
+{{> kubevirtVmSpec diskSize=this.workerDiskSize storageClass=this.workerStorageClass cores=this.workerCores memory=this.workerMemory goldenImagePvc=@root.goldenImagePvc externalInfraNamespace=@root.externalInfraNamespace namespace=@root.namespace}}
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: MachineDeployment
+metadata:
+  name: '{{toK8sDnsLabel @root.clusterName this.workerGroupName}}'
+  namespace: '{{{@root.namespace}}}'
+spec:
+  clusterName: '{{{@root.clusterName}}}'
+  replicas: {{{this.workerReplicas}}}
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/cluster-name: '{{{@root.clusterName}}}'
+      cluster.x-k8s.io/deployment-name: '{{toK8sDnsLabel @root.clusterName this.workerGroupName}}'
+  template:
+    metadata:
+      labels:
+        cluster.x-k8s.io/cluster-name: '{{{@root.clusterName}}}'
+        cluster.x-k8s.io/deployment-name: '{{toK8sDnsLabel @root.clusterName this.workerGroupName}}'
+    spec:
+      clusterName: '{{{@root.clusterName}}}'
+      bootstrap:
+        configRef:
+          apiGroup: bootstrap.cluster.x-k8s.io
+          kind: OpenshiftAssistedConfigTemplate
+          name: '{{toK8sDnsLabel @root.clusterName this.workerGroupName}}'
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: KubevirtMachineTemplate
+        name: '{{toK8sDnsLabel @root.clusterName this.workerGroupName}}'
+{{/each}}
+---
+apiVersion: cluster.open-cluster-management.io/v1
+kind: ManagedCluster
+metadata:
+  annotations:
+    {{! Prefer a dedicated marker. import-controller rewrites unknown
+        open-cluster-management/created-via values to "other" until
+        capoa-kubevirt is allow-listed there. }}
+    cluster.open-cluster-management.io/provisioner: capoa-kubevirt
+  labels:
+    cloud: KubeVirt
+    vendor: OpenShift
+    name: '{{{clusterName}}}'
+    {{#if clusterSet}}
+    cluster.open-cluster-management.io/clusterset: '{{{clusterSet}}}'
+    {{/if}}
+    {{#each additionalLabels}}
+    {{{key}}}: '{{{value}}}'
+    {{/each}}
+  name: '{{{clusterName}}}'
+spec:
+  hubAcceptsClient: true
+{{#if includeKlusterletAddonConfig}}
+---
+apiVersion: agent.open-cluster-management.io/v1
+kind: KlusterletAddonConfig
+metadata:
+  name: '{{{clusterName}}}'
+  namespace: '{{{clusterName}}}'
+spec:
+  clusterName: '{{{clusterName}}}'
+  clusterNamespace: '{{{clusterName}}}'
+  clusterLabels:
+    cloud: KubeVirt
+    vendor: OpenShift
+  applicationManager:
+    enabled: true
+  policyController:
+    enabled: true
+  searchCollector:
+    enabled: true
+  certPolicyController:
+    enabled: true
+{{/if}}

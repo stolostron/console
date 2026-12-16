@@ -168,7 +168,7 @@ func (h *Handler) appSetData(w http.ResponseWriter, r *http.Request, token strin
 			break
 		}
 	}
-	clusterList := h.Engine.applicationClusters(appset, kindAppSet, nil, nil, local, clusters)
+	clusterList := h.Engine.applicationClusters(appset, kindAppSet, local, clusters)
 	if clusterList == nil {
 		clusterList = []string{}
 	}

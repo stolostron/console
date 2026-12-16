@@ -36,7 +36,7 @@ function root(dependencies: PolicyDependency[], clusters = ['east']): Policy {
 
 function replica(source: Policy, cluster: string): Policy {
   const qualifyPolicyReference = (dep: PolicyDependency) =>
-    dep.kind === 'Policy' ? { ...dep, name: `policies.${dep.name}` } : dep
+    dep.kind === 'Policy' && !dep.namespace ? { ...dep, name: `policies.${dep.name}` } : dep
   return {
     ...source,
     metadata: {
@@ -50,6 +50,10 @@ function replica(source: Policy, cluster: string): Policy {
       dependencies: source.spec.dependencies?.map(qualifyPolicyReference),
       'policy-templates': source.spec['policy-templates']?.map((template) => ({
         ...template,
+        objectDefinition: {
+          ...template.objectDefinition,
+          metadata: { ...template.objectDefinition.metadata },
+        },
         extraDependencies: template.extraDependencies?.map(qualifyPolicyReference),
       })),
     },
@@ -321,6 +325,19 @@ test('PolicySet expansion counts members, while an unresolved set is unavailable
   }
   const plan = buildDependencySummaryPlan([source], [source], [set], noHosted)
   expect(summarizeDependencyPlan(plan).get(policyKey(source))).toMatchObject({ total: 2, unknown: 2 })
+  const emptySet = { ...set, spec: { ...set.spec, policies: [] } }
+  const emptySetPlan = buildDependencySummaryPlan([source], [source], [emptySet], noHosted)
+  expect(summarizeDependencyPlan(emptySetPlan).get(policyKey(source))).toMatchObject({
+    total: 0,
+    unavailable: false,
+  })
+  const templateScope = policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'template')!
+  expect(
+    summarizeDependencyPlanByClusterAndTemplate(emptySetPlan, undefined, undefined, ['east'])
+      .get(policyKey(source))
+      ?.get('east')
+      ?.get(templateScope)
+  ).toMatchObject({ total: 0, unavailable: false })
   const unresolved = buildDependencySummaryPlan([source], [source], [], noHosted)
   expect(summarizeDependencyPlan(unresolved).get(policyKey(source))).toMatchObject({ unavailable: true })
 })
@@ -393,9 +410,16 @@ test('a stale propagated declaration does not make a newly authored prerequisite
   expect(summarizeDependencyPlan(plan).get(policyKey(current))).toMatchObject({ total: 1, met: 0, unknown: 1 })
 })
 
-test('an incomplete Search batch does not produce a healthy count', () => {
+test('duplicate Search rows do not produce a healthy count', () => {
   const source = root([dependency('ConfigurationPolicy', 'a', 'Compliant')])
-  const plan = buildDependencySummaryPlan([source], [source, replica(source, 'east')], [], noHosted)
+  const secondSource = root([dependency('ConfigurationPolicy', 'b', 'Compliant')])
+  secondSource.metadata.name = 'second-parent'
+  const plan = buildDependencySummaryPlan(
+    [source, secondSource],
+    [source, secondSource, replica(source, 'east'), replica(secondSource, 'east')],
+    [],
+    noHosted
+  )
   const observation = {
     apigroup: 'policy.open-cluster-management.io',
     apiversion: 'v1',
@@ -408,6 +432,379 @@ test('an incomplete Search batch does not produce a healthy count', () => {
   expect(summarizeDependencyPlan(plan, [[observation, observation]]).get(policyKey(source))).toMatchObject({
     met: 0,
     unknown: 1,
+  })
+})
+
+test('a saturated Search query invalidates distinct targets in that query', () => {
+  const source = root([dependency('ConfigurationPolicy', 'a', 'Compliant')])
+  const secondSource = root([dependency('ConfigurationPolicy', 'b', 'Compliant')])
+  secondSource.metadata.name = 'second-parent'
+  const plan = buildDependencySummaryPlan(
+    [source, secondSource],
+    [source, secondSource, replica(source, 'east'), replica(secondSource, 'east')],
+    [],
+    noHosted
+  )
+  const observation = (name: string) => ({
+    apigroup: 'policy.open-cluster-management.io',
+    apiversion: 'v1',
+    kind: 'ConfigurationPolicy',
+    cluster: 'east',
+    namespace: 'east',
+    name,
+    compliant: 'Compliant',
+  })
+
+  expect(
+    summarizeDependencyPlan(plan, [[observation('a'), observation('b'), observation('b')]]).get(policyKey(source))
+  ).toMatchObject({ met: 0, unknown: 1 })
+  expect(summarizeDependencyPlan(plan, [[observation('a'), observation('b')]]).get(policyKey(source))).toMatchObject({
+    met: 1,
+    unknown: 0,
+  })
+})
+
+test('hub-templated template summaries are available under the rendered per-cluster scope', () => {
+  const templateName = '{{hub .ManagedClusterName hub}}-config'
+  const source = root([dependency('ConfigurationPolicy', 'config-a', 'Compliant')])
+  source.spec['policy-templates']![0].objectDefinition.metadata!.name = templateName
+  const propagated = replica(source, 'east')
+  propagated.spec['policy-templates']![0].objectDefinition.metadata!.name = 'east-config'
+  expect(source.spec['policy-templates']![0].objectDefinition.metadata!.name).toBe(templateName)
+  const plan = buildDependencySummaryPlan([source], [source, propagated], [], noHosted)
+  const observation = {
+    apigroup: 'policy.open-cluster-management.io',
+    apiversion: 'v1',
+    kind: 'ConfigurationPolicy',
+    cluster: 'east',
+    namespace: 'east',
+    name: 'config-a',
+    compliant: 'Compliant',
+  }
+
+  expect(summarizeDependencyPlan(plan, [[observation]]).get(policyKey(source))).toMatchObject({
+    total: 1,
+    met: 1,
+    unknown: 0,
+  })
+  const byClusterAndTemplate = summarizeDependencyPlanByClusterAndTemplate(plan, [[observation]], new Set(['east']), [
+    'east',
+  ])
+  const renderedScope = policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'east-config')!
+  const authoredScope = policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', templateName)!
+  expect(byClusterAndTemplate.get(policyKey(source))?.get('east')?.get(renderedScope)).toMatchObject({
+    total: 1,
+    met: 1,
+    unknown: 0,
+  })
+  expect(byClusterAndTemplate.get(policyKey(source))?.get('east')?.get(authoredScope)).toMatchObject({
+    total: 1,
+    met: 1,
+    unknown: 0,
+  })
+})
+
+test('keeps a rendered template summary alias when the replica dependency is stale', () => {
+  const templateName = '{{hub .ManagedClusterName hub}}-config'
+  const source = root([])
+  source.spec['policy-templates'] = [
+    {
+      objectDefinition: { apiVersion: policyVersion, kind: 'ConfigurationPolicy', metadata: { name: templateName } },
+      extraDependencies: [dependency('Policy', 'current', 'Compliant')],
+    },
+  ]
+  const propagated = replica(source, 'east')
+  propagated.spec['policy-templates']![0].objectDefinition.metadata!.name = 'east-config'
+  propagated.spec['policy-templates']![0].extraDependencies = [dependency('Policy', 'old', 'Compliant')]
+
+  const plan = buildDependencySummaryPlan([source], [source, propagated], [], noHosted)
+  const renderedScope = policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'east-config')!
+  const summary = summarizeDependencyPlanByClusterAndTemplate(plan, undefined, undefined, ['east'])
+    .get(policyKey(source))
+    ?.get('east')
+    ?.get(renderedScope)
+
+  expect(summary).toMatchObject({ total: 1, unknown: 1, unavailable: false })
+})
+
+test('does not cross-match rendered templates when requirements swap before replicas update', () => {
+  const source = root([])
+  source.spec['policy-templates'] = [
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: '{{hub .ManagedClusterName hub}}-a' },
+      },
+      extraDependencies: [dependency('Policy', 'current-a', 'Compliant')],
+    },
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: '{{hub .ClusterName hub}}-b' },
+      },
+      extraDependencies: [dependency('Policy', 'current-b', 'NonCompliant')],
+    },
+  ]
+  const propagated = replica(source, 'east')
+  propagated.spec['policy-templates']![0].objectDefinition.metadata!.name = 'east-a'
+  propagated.spec['policy-templates']![0].extraDependencies = [dependency('Policy', 'current-b', 'NonCompliant')]
+  propagated.spec['policy-templates']![1].objectDefinition.metadata!.name = 'east-b'
+  propagated.spec['policy-templates']![1].extraDependencies = [dependency('Policy', 'current-a', 'Compliant')]
+
+  const plan = buildDependencySummaryPlan(
+    [source],
+    [
+      source,
+      propagated,
+      policyReference('current-a', 'east', 'NonCompliant'),
+      policyReference('current-b', 'east', 'Compliant'),
+    ],
+    [],
+    noHosted
+  )
+  const summaries = summarizeDependencyPlanByClusterAndTemplate(plan, undefined, undefined, ['east'])
+    .get(policyKey(source))
+    ?.get('east')
+
+  expect(summaries?.get(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'east-a')!)).toMatchObject({
+    total: 1,
+    met: 0,
+    unknown: 1,
+  })
+  expect(summaries?.get(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'east-b')!)).toMatchObject({
+    total: 1,
+    met: 0,
+    unknown: 1,
+  })
+})
+
+test('does not let a same-kind template claim a later replica template by fallback', () => {
+  const source = root([])
+  source.spec['policy-templates'] = [
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: '{{hub .ManagedClusterName hub}}-a' },
+      },
+      extraDependencies: [dependency('Policy', 'current-a', 'Compliant')],
+    },
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: '{{hub .ClusterName hub}}-b' },
+      },
+      extraDependencies: [dependency('Policy', 'current-b', 'Compliant')],
+    },
+  ]
+  const propagated = replica(source, 'east')
+  propagated.spec['policy-templates']![0].objectDefinition.kind = 'OperatorPolicy'
+  propagated.spec['policy-templates']![0].objectDefinition.metadata!.name = 'east-a'
+  propagated.spec['policy-templates']![1].objectDefinition.metadata!.name = 'east-b'
+  propagated.spec['policy-templates']![1].extraDependencies = [dependency('Policy', 'old-b', 'Compliant')]
+
+  const plan = buildDependencySummaryPlan([source], [source, propagated], [], noHosted)
+  const summaries = summarizeDependencyPlanByClusterAndTemplate(plan, undefined, undefined, ['east'])
+    .get(policyKey(source))
+    ?.get('east')
+
+  expect(summaries?.has(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'east-a')!)).toBe(false)
+  expect(summaries?.get(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'east-b')!)).toMatchObject({
+    total: 1,
+    met: 0,
+    unknown: 1,
+  })
+})
+
+test('does not infer rendered aliases when the authored and replica template lists differ', () => {
+  const source = root([])
+  source.spec['policy-templates'] = [
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: '{{hub .ManagedClusterName hub}}-a' },
+      },
+      extraDependencies: [dependency('Policy', 'current-a', 'Compliant')],
+    },
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: '{{hub .ClusterName hub}}-b' },
+      },
+      extraDependencies: [dependency('Policy', 'current-b', 'Compliant')],
+    },
+  ]
+  const propagated = replica(source, 'east')
+  propagated.spec['policy-templates']![0].objectDefinition.metadata!.name = 'east-a'
+  propagated.spec['policy-templates']![0].extraDependencies = [dependency('Policy', 'old-a', 'Compliant')]
+  propagated.spec['policy-templates']!.splice(1, 1)
+
+  const plan = buildDependencySummaryPlan([source], [source, propagated], [], noHosted)
+  const byClusterAndTemplate = summarizeDependencyPlanByClusterAndTemplate(plan, undefined, undefined, ['east'])
+  const summaries = byClusterAndTemplate.get(policyKey(source))?.get('east')
+
+  expect(summaries?.has(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'east-a')!)).toBe(false)
+  expect(summaries?.has(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'east-b')!)).toBe(false)
+})
+
+test('matches static templates by exact name before checking hub-template positions', () => {
+  const hubTemplateName = '{{hub .ManagedClusterName hub}}-template'
+  const source = root([])
+  source.spec['policy-templates'] = [
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: hubTemplateName },
+      },
+      extraDependencies: [dependency('Policy', 'hub-prerequisite', 'Compliant')],
+    },
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: 'static-template' },
+      },
+      extraDependencies: [dependency('Policy', 'static-prerequisite', 'Compliant')],
+    },
+  ]
+  const propagated = replica(source, 'east')
+  const [hubTemplate, staticTemplate] = propagated.spec['policy-templates']!
+  propagated.spec['policy-templates'] = [staticTemplate, hubTemplate]
+  propagated.spec['policy-templates']![0].objectDefinition.metadata!.name = 'static-template'
+  propagated.spec['policy-templates']![1].objectDefinition.metadata!.name = 'east-template'
+
+  const plan = buildDependencySummaryPlan(
+    [source],
+    [
+      source,
+      propagated,
+      policyReference('static-prerequisite', 'east', 'Compliant'),
+      policyReference('hub-prerequisite', 'east', 'NonCompliant'),
+    ],
+    [],
+    noHosted
+  )
+  const summaries = summarizeDependencyPlanByClusterAndTemplate(plan, undefined, undefined, ['east'])
+    .get(policyKey(source))
+    ?.get('east')
+
+  expect(
+    summaries?.get(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'static-template')!)
+  ).toMatchObject({
+    total: 1,
+    met: 1,
+    notMet: 0,
+    unknown: 0,
+  })
+  expect(summaries?.has(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'east-template')!)).toBe(false)
+})
+
+test('a declared namespace remains authoritative for dotted Policy names, including qualified replica names', () => {
+  const source = root([
+    {
+      ...dependency('Policy', 'audit.v2', 'Compliant'),
+      namespace: 'team-x',
+    },
+  ])
+  const propagated = replica(source, 'east')
+  propagated.spec.dependencies = propagated.spec.dependencies?.map((item) => ({
+    ...item,
+    name: 'team-x.audit.v2',
+  }))
+  const referenced = {
+    ...replica(root([], ['east']), 'east'),
+    metadata: {
+      name: 'team-x.audit.v2',
+      namespace: 'east',
+      labels: { 'policy.open-cluster-management.io/cluster-name': 'east' },
+    },
+    status: { compliant: 'Compliant' },
+  } as Policy
+  const plan = buildDependencySummaryPlan([source], [source, propagated, referenced], [], noHosted)
+
+  expect(summarizeDependencyPlan(plan).get(policyKey(source))).toMatchObject({ total: 1, met: 1, unknown: 0 })
+})
+
+test('hub-authored Policy names that start with their namespace are still qualified', () => {
+  const source = root([
+    {
+      ...dependency('Policy', 'team-x.audit', 'Compliant'),
+      namespace: 'team-x',
+    },
+  ])
+  const propagated = replica(source, 'east')
+  propagated.spec.dependencies = propagated.spec.dependencies?.map((item) => ({
+    ...item,
+    name: 'team-x.team-x.audit',
+  }))
+  const referenced = {
+    ...replica(root([], ['east']), 'east'),
+    metadata: {
+      name: 'team-x.team-x.audit',
+      namespace: 'east',
+      labels: { 'policy.open-cluster-management.io/cluster-name': 'east' },
+    },
+    status: { compliant: 'Compliant' },
+  } as Policy
+  const plan = buildDependencySummaryPlan([source], [source, propagated, referenced], [], noHosted)
+
+  expect(summarizeDependencyPlan(plan).get(policyKey(source))).toMatchObject({ total: 1, met: 1, unknown: 0 })
+})
+
+test('an unresolved PolicySet in one template does not block a known sibling template', () => {
+  const source = root([])
+  source.spec['policy-templates'] = [
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: 'template-a' },
+      },
+      extraDependencies: [
+        {
+          ...dependency('PolicySet', 'missing-bundle', 'Compliant'),
+          apiVersion: 'policy.open-cluster-management.io/v1beta1',
+        },
+      ],
+    },
+    {
+      objectDefinition: {
+        apiVersion: policyVersion,
+        kind: 'ConfigurationPolicy',
+        metadata: { name: 'template-b' },
+      },
+      extraDependencies: [dependency('Policy', 'prerequisite', 'Compliant')],
+    },
+  ]
+  const propagated = replica(source, 'east')
+  const plan = buildDependencySummaryPlan(
+    [source],
+    [source, propagated, policyReference('prerequisite', 'east', 'NonCompliant')],
+    [],
+    noHosted
+  )
+  const overall = summarizeDependencyPlan(plan).get(policyKey(source))
+  const summaries = summarizeDependencyPlanByClusterAndTemplate(plan, undefined, undefined, ['east'])
+    .get(policyKey(source))
+    ?.get('east')
+
+  expect(overall).toMatchObject({ total: 2, notMet: 1, unknown: 1, unavailable: true })
+  expect(summaries?.get(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'template-a')!)).toMatchObject({
+    total: 1,
+    unknown: 1,
+    unavailable: true,
+  })
+  expect(summaries?.get(policyTemplateScopeKey(policyVersion, 'ConfigurationPolicy', 'template-b')!)).toMatchObject({
+    total: 1,
+    notMet: 1,
+    unknown: 0,
+    unavailable: false,
   })
 })
 

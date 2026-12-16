@@ -64,25 +64,91 @@ test('does not activate the card when a nested control receives a key', () => {
     />
   )
 
-  const learnMore = screen.getByRole('button', { name: 'Learn more' })
+  const learnMore = screen.getByRole('link', { name: 'Learn more' })
   fireEvent.keyDown(learnMore, { key: 'Enter' })
   fireEvent.keyDown(learnMore, { key: ' ' })
 
   expect(onCardClick).not.toHaveBeenCalled()
 })
 
-test('opens Learn more without selecting the card', () => {
+test('renders Learn more as an external link without selecting the card', () => {
   const onCardClick = jest.fn()
-  const open = jest.spyOn(window, 'open').mockImplementation(() => null)
   render(
     <AcmCatalogCard
       card={{ id: 'aws', title: 'Amazon Web Services', learnMore: 'https://example.com', onClick: onCardClick }}
     />
   )
 
-  fireEvent.click(screen.getByRole('button', { name: 'Learn more' }))
+  const learnMore = screen.getByRole('link', { name: 'Learn more' })
+  expect(learnMore).toHaveAttribute('href', 'https://example.com')
+  expect(learnMore).toHaveAttribute('target', '_blank')
+  expect(learnMore).toHaveAttribute('rel', 'noopener noreferrer')
 
-  expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer')
+  fireEvent.click(learnMore)
+
   expect(onCardClick).not.toHaveBeenCalled()
-  open.mockRestore()
+})
+
+test('uses an optional custom learn-more label', () => {
+  render(
+    <AcmCatalogCard
+      card={{
+        id: 'aws',
+        title: 'Amazon Web Services',
+        learnMore: 'https://example.com',
+        learnMoreLabel: 'Learn more about Standalone',
+        onClick: jest.fn(),
+      }}
+    />
+  )
+
+  expect(screen.getByRole('link', { name: 'Learn more about Standalone' })).toHaveAttribute(
+    'href',
+    'https://example.com'
+  )
+})
+
+test('renders consecutive horizontal facts as plain text separated by dividers', () => {
+  const { container } = render(
+    <AcmCatalogCard
+      card={{
+        id: 'standalone',
+        title: 'Standalone',
+        items: [
+          {
+            type: CatalogCardItemType.Description,
+            description: 'Run a full OpenShift cluster with a dedicated control plane on virtual machines.',
+          },
+          {
+            type: CatalogCardItemType.List,
+            title: 'Choose when',
+            horizontal: true,
+            items: [{ text: 'You need a dedicated control plane and manage the cluster from within it.' }],
+          },
+          {
+            type: CatalogCardItemType.List,
+            title: 'Control plane',
+            horizontal: true,
+            items: [{ text: 'One or three virtual machines.' }],
+          },
+          {
+            type: CatalogCardItemType.List,
+            title: 'Worker nodes',
+            horizontal: true,
+            items: [{ text: 'Optional virtual machines.' }],
+          },
+        ],
+        onClick: jest.fn(),
+      }}
+    />
+  )
+
+  expect(screen.getByText('Choose when')).toBeInTheDocument()
+  expect(screen.getByText('One or three virtual machines.')).toBeInTheDocument()
+  expect(screen.getByText('Optional virtual machines.')).toBeInTheDocument()
+
+  const horizontalLists = container.querySelectorAll('.pf-v6-c-description-list.pf-m-horizontal')
+  expect(horizontalLists).toHaveLength(3)
+  expect(container.querySelectorAll('.pf-v6-c-divider')).toHaveLength(3)
+  expect(container.querySelectorAll('.pf-v6-c-list')).toHaveLength(0)
 })

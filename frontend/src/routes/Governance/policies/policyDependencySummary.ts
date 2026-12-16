@@ -51,6 +51,7 @@ interface Condition {
 interface PolicyPlan {
   conditions: Map<string, Condition>
   templateConditions: Map<string, Map<string, Condition>>
+  templateScopeAliasesByCluster: Map<string, Map<string, string>>
   unavailableTemplates: Set<string>
   clusters: Set<string>
   notEvaluated: boolean
@@ -85,9 +86,24 @@ type PolicyTemplate = NonNullable<Policy['spec']['policy-templates']>[number]
 
 interface NormalizedRequirements {
   requirements: Requirement[]
-  unresolved: boolean
   templateScopes: string[]
+  templateOrder: string[]
   scopeValid: boolean
+}
+
+interface TemplateRequirementScope {
+  index: number
+  scopeKey: string
+  apiVersion: string
+  kind: string
+  name: string
+  isHubTemplatedName: boolean
+  requirements: string[]
+}
+
+interface ReplicaTemplateScopeMatch {
+  authoredScopeKey: string
+  current: boolean
 }
 
 interface RequirementScope {
@@ -98,12 +114,10 @@ interface RequirementScope {
 
 interface ScopeRequirements {
   requirements: Requirement[]
-  unresolved: boolean
 }
 
 interface DependencyExpansion {
   dependencies: PolicyDependency[]
-  unresolved: boolean
 }
 
 interface SearchQueryGroup {
@@ -172,19 +186,107 @@ function getTemplateScope(template: PolicyTemplate, index: number): { scopeKey: 
   }
 }
 
-function scopedRequirementSignature(normalized: NormalizedRequirements): string[] {
-  const signatures = new Set(
-    normalized.requirements.map((requirement) =>
-      JSON.stringify([requirement.scopeKey, requirement.key, requirement.invalid, requirement.unresolved])
+function templateRequirementScopes(normalized: NormalizedRequirements): TemplateRequirementScope[] {
+  const requirementsByScope = new Map<string, string[]>()
+  for (const requirement of normalized.requirements) {
+    const requirements = requirementsByScope.get(requirement.scopeKey) ?? []
+    const signature = JSON.stringify([requirement.key, requirement.invalid, requirement.unresolved])
+    if (!requirements.includes(signature)) requirements.push(signature)
+    requirementsByScope.set(requirement.scopeKey, requirements)
+  }
+
+  return normalized.templateOrder.map((scopeKey, index) => {
+    const [apiVersion, kind, name] = JSON.parse(scopeKey) as [string, string, string]
+    const requirements = (requirementsByScope.get(scopeKey) ?? []).sort((left, right) => left.localeCompare(right))
+    return {
+      index,
+      scopeKey,
+      apiVersion,
+      kind,
+      name,
+      isHubTemplatedName: /\{\{\s*hub\b[\s\S]*?\bhub\s*\}\}/.test(name),
+      requirements,
+    }
+  })
+}
+
+function getReplicaTemplateScopeMapping(
+  authored: NormalizedRequirements,
+  propagated: NormalizedRequirements
+): Map<string, ReplicaTemplateScopeMatch> {
+  if (authored.templateScopes.includes('$policy') || propagated.templateScopes.includes('$policy')) {
+    const signature = (normalized: NormalizedRequirements) =>
+      [
+        ...new Set(
+          normalized.requirements.map((requirement) =>
+            JSON.stringify([requirement.scopeKey, requirement.key, requirement.invalid, requirement.unresolved])
+          )
+        ),
+      ].sort((left, right) => left.localeCompare(right))
+    const mapping = new Map<string, ReplicaTemplateScopeMatch>()
+    if (authored.templateScopes.includes('$policy') && propagated.templateScopes.includes('$policy')) {
+      mapping.set('$policy', {
+        authoredScopeKey: '$policy',
+        current:
+          JSON.stringify(authored.templateScopes) === JSON.stringify(propagated.templateScopes) &&
+          JSON.stringify(signature(authored)) === JSON.stringify(signature(propagated)),
+      })
+    }
+    return mapping
+  }
+
+  const authoredScopes = templateRequirementScopes(authored)
+  const remainingPropagatedScopes = templateRequirementScopes(propagated)
+  const scopeMapping = new Map<string, ReplicaTemplateScopeMatch>()
+
+  const sameTemplateKind = (left: TemplateRequirementScope, right: TemplateRequirementScope) =>
+    left.apiVersion === right.apiVersion && left.kind === right.kind
+  const sameTemplateContent = (left: TemplateRequirementScope, right: TemplateRequirementScope) =>
+    sameTemplateKind(left, right) && JSON.stringify(left.requirements) === JSON.stringify(right.requirements)
+
+  const addMatch = (
+    authoredScope: TemplateRequirementScope,
+    propagatedScope: TemplateRequirementScope,
+    current: boolean
+  ) => {
+    scopeMapping.set(propagatedScope.scopeKey, { authoredScopeKey: authoredScope.scopeKey, current })
+    const index = remainingPropagatedScopes.findIndex(({ scopeKey }) => scopeKey === propagatedScope.scopeKey)
+    if (index >= 0) remainingPropagatedScopes.splice(index, 1)
+  }
+
+  // Static names remain exact-match only, including when template positions change.
+  for (const authoredScope of authoredScopes.filter(({ isHubTemplatedName }) => !isHubTemplatedName)) {
+    const candidates = remainingPropagatedScopes.filter(
+      (propagatedScope) =>
+        sameTemplateKind(authoredScope, propagatedScope) && authoredScope.name === propagatedScope.name
     )
-  )
-  return [...signatures].sort((left, right) => left.localeCompare(right))
+    if (candidates.length === 1) {
+      const [propagatedScope] = candidates
+      addMatch(authoredScope, propagatedScope, sameTemplateContent(authoredScope, propagatedScope))
+    }
+  }
+
+  // The propagator retains the ordered policy-template list. Position and GVK identify a hub-templated
+  // template across name rendering and requirement edits; content only indicates whether the replica is current.
+  if (authored.templateOrder.length === propagated.templateOrder.length) {
+    for (const authoredScope of authoredScopes.filter(({ isHubTemplatedName }) => isHubTemplatedName)) {
+      const propagatedScope = remainingPropagatedScopes.find(
+        (candidate) => candidate.index === authoredScope.index && sameTemplateKind(authoredScope, candidate)
+      )
+      if (propagatedScope) {
+        addMatch(authoredScope, propagatedScope, sameTemplateContent(authoredScope, propagatedScope))
+      }
+    }
+  }
+
+  return scopeMapping
 }
 
 function getRequirementScopes(policy: Policy): {
   sourceNamespace: string
   scopes: RequirementScope[]
   templateScopes: string[]
+  templateOrder: string[]
   scopeValid: boolean
 } {
   const sourceNamespace = policy.metadata.namespace ?? ''
@@ -194,9 +296,10 @@ function getRequirementScopes(policy: Policy): {
     ...getTemplateScope(template, index),
   }))
   if (scopes.length === 0) scopes.push({ template: undefined, scopeKey: '$policy', valid: true })
-  const templateScopes = scopes.map(({ scopeKey }) => scopeKey).sort((left, right) => left.localeCompare(right))
+  const templateOrder = scopes.map(({ scopeKey }) => scopeKey)
+  const templateScopes = [...templateOrder].sort((left, right) => left.localeCompare(right))
   const scopeValid = scopes.every(({ valid }) => valid) && new Set(templateScopes).size === templateScopes.length
-  return { sourceNamespace, scopes, templateScopes, scopeValid }
+  return { sourceNamespace, scopes, templateScopes, templateOrder, scopeValid }
 }
 
 function expandDependency(
@@ -206,12 +309,12 @@ function expandDependency(
 ): DependencyExpansion {
   const { group, version } = groupVersion(dependency.apiVersion ?? '')
   if (group !== policyGroup || version !== policySetVersion || dependency.kind !== 'PolicySet') {
-    return { dependencies: [dependency], unresolved: false }
+    return { dependencies: [dependency] }
   }
 
   const namespace = dependency.namespace || sourceNamespace
   const policySet = policySets.get(`${namespace}/${dependency.name}`)
-  if (!policySet) return { dependencies: [dependency], unresolved: true }
+  if (!policySet) return { dependencies: [dependency] }
 
   const expandedDependencies: PolicyDependency[] = policySet.spec.policies.map((name) => ({
     apiVersion: `${policyGroup}/${policyVersion}`,
@@ -219,12 +322,20 @@ function expandDependency(
     name: `${namespace}.${name}`,
     compliance: dependency.compliance,
   }))
-  return { dependencies: expandedDependencies, unresolved: false }
+  return { dependencies: expandedDependencies }
 }
 
-function normalizeDependencyName(item: PolicyDependency, group: string, sourceNamespace: string): string {
+function normalizeDependencyName(
+  item: PolicyDependency,
+  group: string,
+  sourceNamespace: string,
+  isReplica: boolean
+): string {
   if (group !== policyGroup || item.kind !== 'Policy') return item.name
-  if (item.namespace) return `${item.namespace}.${item.name}`
+  if (item.namespace) {
+    const prefix = `${item.namespace}.`
+    return isReplica && item.name.startsWith(prefix) ? item.name : `${prefix}${item.name}`
+  }
   if (item.name.includes('.')) return item.name
   return `${sourceNamespace}.${item.name}`
 }
@@ -234,9 +345,14 @@ function normalizeDependencyNamespace(item: PolicyDependency, group: string): st
   return item.namespace ?? ''
 }
 
-function createRequirement(item: PolicyDependency, scopeKey: string, sourceNamespace: string): Requirement {
+function createRequirement(
+  item: PolicyDependency,
+  scopeKey: string,
+  sourceNamespace: string,
+  isReplica: boolean
+): Requirement {
   const { group, version } = groupVersion(item.apiVersion ?? '')
-  const name = normalizeDependencyName(item, group, sourceNamespace)
+  const name = normalizeDependencyName(item, group, sourceNamespace, isReplica)
   // ACM policy kinds are evaluated in the target cluster namespace, regardless of the authored namespace.
   const namespace = normalizeDependencyNamespace(item, group)
   const resourceKey = JSON.stringify([group, version, item.kind, namespace, name])
@@ -259,19 +375,18 @@ function normalizeScopeRequirements(
   scope: RequirementScope,
   rootDependencies: PolicyDependency[],
   sourceNamespace: string,
-  policySets: Map<string, PolicySet>
+  policySets: Map<string, PolicySet>,
+  isReplica: boolean
 ): ScopeRequirements {
   const dependencies = [...rootDependencies, ...(scope.template?.extraDependencies ?? [])]
   const requirements: Requirement[] = []
   const seen = new Map<string, PolicyDependency['compliance']>()
   const conflicts = new Set<string>()
-  let unresolved = false
 
   for (const dependency of dependencies) {
     const expansion = expandDependency(dependency, sourceNamespace, policySets)
-    unresolved ||= expansion.unresolved
     for (const item of expansion.dependencies) {
-      const requirement = createRequirement(item, scope.scopeKey, sourceNamespace)
+      const requirement = createRequirement(item, scope.scopeKey, sourceNamespace, isReplica)
       const conflict = seen.has(requirement.resourceKey) && seen.get(requirement.resourceKey) !== requirement.required
       if (conflict) conflicts.add(requirement.resourceKey)
       seen.set(requirement.resourceKey, requirement.required)
@@ -282,22 +397,30 @@ function normalizeScopeRequirements(
   for (const requirement of requirements) {
     requirement.invalid ||= conflicts.has(requirement.resourceKey)
   }
-  return { requirements, unresolved }
+  return { requirements }
 }
 
-function normalizedRequirements(policy: Policy, policySets: Map<string, PolicySet>): NormalizedRequirements {
-  const { sourceNamespace, scopes, templateScopes, scopeValid } = getRequirementScopes(policy)
+function normalizedRequirements(
+  policy: Policy,
+  policySets: Map<string, PolicySet>,
+  isReplica = false
+): NormalizedRequirements {
+  const { sourceNamespace, scopes, templateScopes, templateOrder, scopeValid } = getRequirementScopes(policy)
   const rootDependencies = policy.spec.dependencies ?? []
   const requirements: Requirement[] = []
-  let unresolved = false
 
   for (const scope of scopes) {
-    const scopeRequirements = normalizeScopeRequirements(scope, rootDependencies, sourceNamespace, policySets)
+    const scopeRequirements = normalizeScopeRequirements(
+      scope,
+      rootDependencies,
+      sourceNamespace,
+      policySets,
+      isReplica
+    )
     requirements.push(...scopeRequirements.requirements)
-    unresolved ||= scopeRequirements.unresolved
   }
 
-  return { requirements, unresolved, templateScopes, scopeValid }
+  return { requirements, templateScopes, templateOrder, scopeValid }
 }
 
 function selectedClusters(policy: Policy): string[] | undefined {
@@ -337,15 +460,6 @@ function indexPolicyReplicas(allPolicies: Policy[]): Map<string, Policy> {
     if (cluster) replicas.set(`${cluster}/${policy.metadata.name}`, policy)
   }
   return replicas
-}
-
-function isReplicaCurrent(authored: NormalizedRequirements, propagated?: NormalizedRequirements): boolean {
-  if (!propagated) return false
-  if (!authored.scopeValid || !propagated.scopeValid || authored.unresolved || propagated.unresolved) return false
-  const scopesMatch = JSON.stringify(authored.templateScopes) === JSON.stringify(propagated.templateScopes)
-  const requirementsMatch =
-    JSON.stringify(scopedRequirementSignature(authored)) === JSON.stringify(scopedRequirementSignature(propagated))
-  return scopesMatch && requirementsMatch
 }
 
 function isPolicyRequirement(requirement: Requirement): boolean {
@@ -465,7 +579,7 @@ function appendClusterRequirements(
   requirements: Requirement[],
   cluster: string,
   noEvaluation: boolean,
-  replicaCurrent: boolean,
+  currentScopes: ReadonlySet<string>,
   context: DependencyPlanContext
 ): void {
   if (cluster) plan.clusters.add(cluster)
@@ -476,10 +590,54 @@ function appendClusterRequirements(
     const templateCondition = getOrCreateCondition(templateConditions, requirement)
     if (requirement.unresolved) plan.unavailableTemplates.add(requirement.scopeKey)
     if (noEvaluation) continue
-    const observation = createRequirementObservation(requirement, cluster, replicaCurrent, context)
+    const observation = createRequirementObservation(
+      requirement,
+      cluster,
+      currentScopes.has(requirement.scopeKey),
+      context
+    )
     condition.observations.push(observation)
     templateCondition.observations.push(observation)
   }
+}
+
+function getEffectiveRequirements(
+  authored: NormalizedRequirements,
+  propagated: NormalizedRequirements | undefined,
+  scopeMapping: Map<string, ReplicaTemplateScopeMatch>
+): { requirements: Requirement[]; currentScopes: Set<string>; unresolved: boolean } {
+  if (!propagated) {
+    return {
+      requirements: authored.requirements,
+      currentScopes: new Set(),
+      unresolved: authored.requirements.some(({ unresolved }) => unresolved),
+    }
+  }
+
+  const requirements: Requirement[] = []
+  const currentScopes = new Set<string>()
+  const matchedAuthoredScopes = new Set<string>()
+  for (const [propagatedScopeKey, match] of scopeMapping) {
+    matchedAuthoredScopes.add(match.authoredScopeKey)
+    if (match.current) {
+      currentScopes.add(match.authoredScopeKey)
+      requirements.push(
+        ...propagated.requirements
+          .filter(({ scopeKey }) => scopeKey === propagatedScopeKey)
+          .map((requirement) => ({ ...requirement, scopeKey: match.authoredScopeKey }))
+      )
+    } else {
+      requirements.push(...authored.requirements.filter(({ scopeKey }) => scopeKey === match.authoredScopeKey))
+    }
+  }
+
+  for (const scopeKey of authored.templateScopes) {
+    if (!matchedAuthoredScopes.has(scopeKey)) {
+      requirements.push(...authored.requirements.filter((requirement) => requirement.scopeKey === scopeKey))
+    }
+  }
+
+  return { requirements, currentScopes, unresolved: requirements.some(({ unresolved }) => unresolved) }
 }
 
 function addPolicyCluster(
@@ -492,11 +650,21 @@ function addPolicyCluster(
 ): void {
   const replicaKey = `${cluster}/${policy.metadata.namespace}.${policy.metadata.name}`
   const replica = cluster ? context.replicas.get(replicaKey) : undefined
-  const propagated = replica ? normalizedRequirements(replica, context.policySets) : undefined
-  const replicaCurrent = isReplicaCurrent(authored, propagated)
-  const effective = replicaCurrent && propagated ? propagated : authored
+  const propagated = replica ? normalizedRequirements(replica, context.policySets, true) : undefined
+  const scopeMapping =
+    propagated && authored.scopeValid && propagated.scopeValid
+      ? getReplicaTemplateScopeMapping(authored, propagated)
+      : new Map<string, ReplicaTemplateScopeMatch>()
+  if (scopeMapping && cluster) {
+    const aliases = plan.templateScopeAliasesByCluster.get(cluster) ?? new Map<string, string>()
+    for (const [propagatedScope, match] of scopeMapping) {
+      if (propagatedScope !== match.authoredScopeKey) aliases.set(propagatedScope, match.authoredScopeKey)
+    }
+    if (aliases.size > 0) plan.templateScopeAliasesByCluster.set(cluster, aliases)
+  }
+  const effective = getEffectiveRequirements(authored, propagated, scopeMapping)
   plan.unavailable ||= effective.unresolved
-  appendClusterRequirements(plan, effective.requirements, cluster, noEvaluation, replicaCurrent, context)
+  appendClusterRequirements(plan, effective.requirements, cluster, noEvaluation, effective.currentScopes, context)
 }
 
 function getPolicyEvaluationState(policy: Policy): { noEvaluation: boolean; clusters: string[] } {
@@ -514,6 +682,7 @@ function buildPolicyPlan(policy: Policy, context: DependencyPlanContext): Policy
   const plan: PolicyPlan = {
     conditions: new Map(),
     templateConditions: new Map(authored.templateScopes.map((scopeKey) => [scopeKey, new Map()])),
+    templateScopeAliasesByCluster: new Map(),
     unavailableTemplates: new Set(),
     clusters: new Set(),
     notEvaluated: false,
@@ -526,7 +695,6 @@ function buildPolicyPlan(policy: Policy, context: DependencyPlanContext): Policy
   for (const cluster of evaluation.clusters) {
     addPolicyCluster(policy, plan, authored, cluster, evaluation.noEvaluation, context)
   }
-  if (plan.conditions.size === 0) plan.unavailable = true
   return plan
 }
 
@@ -755,6 +923,10 @@ function summarizeTemplateConditionsForCluster(
         observationsByCluster,
       })
     )
+  }
+  for (const [propagatedScope, authoredScope] of policy.templateScopeAliasesByCluster.get(cluster) ?? []) {
+    const summary = templateSummaries.get(authoredScope)
+    if (summary) templateSummaries.set(propagatedScope, summary)
   }
   return templateSummaries
 }

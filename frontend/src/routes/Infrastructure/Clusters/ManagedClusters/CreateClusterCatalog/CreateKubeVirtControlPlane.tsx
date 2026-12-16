@@ -8,16 +8,23 @@ import { Provider } from '../../../../../ui-components'
 import { getTypedCreateClusterPath } from '../ClusterInfrastructureType'
 import { breadcrumbs } from './common/common'
 import { GetControlPlane } from './common/GetControlPlane'
-import GetHostedCard from './common/GetHostedCard'
+import { getHostedKubeVirtControlPlaneCard } from './common/GetHostedKubeVirtControlPlaneCard'
 
 export function CreateKubeVirtControlPlane() {
   const [t] = useTranslation()
   const { nextStep, back, cancel } = useBackCancelNavigation()
-  const [isHypershiftEnabled, loaded] = useIsHypershiftEnabled()
+  const [isHypershiftEnabled, hypershiftLoaded] = useIsHypershiftEnabled()
 
   const cards = useMemo(
-    () => [GetHostedCard(nextStep(getTypedCreateClusterPath(Provider.kubevirt)), t, isHypershiftEnabled, loaded)],
-    [nextStep, t, isHypershiftEnabled, loaded]
+    () => [
+      getHostedKubeVirtControlPlaneCard(
+        t,
+        nextStep(getTypedCreateClusterPath(Provider.kubevirt)),
+        isHypershiftEnabled,
+        hypershiftLoaded
+      ),
+    ],
+    [nextStep, t, isHypershiftEnabled, hypershiftLoaded]
   )
 
   return (
@@ -32,6 +39,8 @@ export function CreateKubeVirtControlPlane() {
       cards={cards}
       onBack={back(NavigationPath.createCluster)}
       onCancel={cancel(NavigationPath.clusters)}
+      cardWidth={600}
+      catalogSectionBackgroundColor="var(--pf-t--global--background--color--secondary--default)"
     />
   )
 }

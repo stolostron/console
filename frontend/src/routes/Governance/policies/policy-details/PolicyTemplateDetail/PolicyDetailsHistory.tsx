@@ -2,25 +2,40 @@
 
 import { Icon, PageSection, Title } from '@patternfly/react-core'
 import { CheckCircleIcon, ExclamationCircleIcon, ExclamationTriangleIcon } from '@patternfly/react-icons'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from '../../../../../lib/acm-i18next'
 import { Policy, PolicyStatusDetails } from '../../../../../resources'
 import { useSharedValue, useSharedAtoms } from '../../../../../shared-atoms'
-import { AcmEmptyState, AcmTable, AcmTableStateProvider, compareStrings } from '../../../../../ui-components'
+import { AcmAlert, AcmEmptyState, AcmTable, AcmTableStateProvider, compareStrings } from '../../../../../ui-components'
 import { getISOStringTimestamp } from '../../../../../resources/utils'
 import AcmTimestamp from '../../../../../lib/AcmTimestamp'
-import { useParams } from 'react-router'
+import { useLocation, useParams } from 'react-router'
 import { useTemplateDetailsContext } from './PolicyTemplateDetailsPage'
+import type { FleetResourceRequestError } from '~/resources/utils/fleet-resource-request'
+import {
+  getLatestPolicyEvent,
+  isDependencyFailureMessage,
+} from '~/routes/Governance/policies/policy-details/policyDependencyStatus'
 
 interface HistoryTableData {
   message: string
-  timestamp: string
+  lastTimestamp: string
   index: number
+}
+
+function isMissingTemplate(error: FleetResourceRequestError, templateName: string) {
+  if (error.errorKind) return error.errorKind === 'not-found'
+  // ManagedClusterView can report the missing resource only in its condition message.
+  return (
+    error.errorReason === 'NotFound' ||
+    (error.errorReason === 'GetResourceFailed' && error.errorMessage.endsWith(`"${templateName}" not found`))
+  )
 }
 
 export function PolicyDetailsHistory() {
   const { t } = useTranslation()
   const { policiesState } = useSharedAtoms()
+  const { pathname } = useLocation()
   const urlParams = useParams()
   const policyName = urlParams.name ?? ''
   const policyNamespace = urlParams.namespace ?? ''
@@ -28,7 +43,7 @@ export function PolicyDetailsHistory() {
   const templateName = urlParams.templateName ?? ''
 
   const policies = useSharedValue(policiesState)
-  const { template } = useTemplateDetailsContext()
+  const { template, templateError, templateLoading, retryTemplate } = useTemplateDetailsContext()
 
   const statusItems: HistoryTableData[] = useMemo(() => {
     let policyResponse
@@ -36,9 +51,12 @@ export function PolicyDetailsHistory() {
 
     // Policies have more history than the template
     if (policyName && policyNamespace && clusterName && templateName) {
-      // policy kind
+      const root = policies.find((p) => p.metadata.name === policyName && p.metadata.namespace === policyNamespace)
+      const clusterNamespace =
+        root?.status?.status?.find((s) => s.clustername === clusterName)?.clusternamespace ?? clusterName
       policyResponse = policies.find(
-        (p: Policy) => p.metadata.name === `${policyNamespace}.${policyName}` && p.metadata.namespace === clusterName
+        (p: Policy) =>
+          p.metadata.name === `${policyNamespace}.${policyName}` && p.metadata.namespace === clusterNamespace
       )
       ;(policyResponse?.status?.details ?? [])
         .filter((detail) => detail?.templateMeta?.name === templateName)
@@ -48,7 +66,7 @@ export function PolicyDetailsHistory() {
           history.forEach((status) => {
             statuses.push({
               message: status.message ?? '-',
-              timestamp: status.lastTimestamp ?? '-',
+              lastTimestamp: status.lastTimestamp ?? '-',
               index: i--, // decrement to make the sort work by default
             })
           })
@@ -59,7 +77,7 @@ export function PolicyDetailsHistory() {
       ;(template?.status?.history ?? []).forEach((history: any) => {
         statuses.push({
           message: history.message ?? '-',
-          timestamp: history.lastTimestamp ?? '-',
+          lastTimestamp: history.lastTimestamp ?? '-',
           index: i--, // decrement to make the sort work by default
         })
       })
@@ -67,6 +85,23 @@ export function PolicyDetailsHistory() {
 
     return statuses
   }, [policyName, policyNamespace, clusterName, templateName, policies, template])
+
+  const latestEvent = getLatestPolicyEvent(statusItems)
+  const dependencyBlocked =
+    !!latestEvent?.message.startsWith('Pending;') && isDependencyFailureMessage(latestEvent.message)
+  const missing = !!templateError && isMissingTemplate(templateError, templateName)
+  const blockedAt = useRef<{ pathname: string; event: HistoryTableData } | undefined>(undefined)
+  useEffect(() => {
+    if (dependencyBlocked && latestEvent) {
+      blockedAt.current = { pathname, event: latestEvent }
+      return
+    }
+    // A recovery can arrive before the first template lookup returns.
+    if (templateLoading || !latestEvent || blockedAt.current?.pathname !== pathname) return
+    if (getLatestPolicyEvent([latestEvent, blockedAt.current.event]) !== latestEvent) return
+    blockedAt.current = undefined
+    if (missing) retryTemplate?.()
+  }, [dependencyBlocked, latestEvent, pathname, templateLoading, missing, retryTemplate])
 
   const columns = useMemo(
     () => [
@@ -153,10 +188,10 @@ export function PolicyDetailsHistory() {
       {
         header: t('Last report'),
         sort: 'index',
-        cell: (item: any) => <AcmTimestamp timestamp={item.timestamp} />,
-        exportContent: (item: any) => {
-          if (item.timestamp) {
-            return getISOStringTimestamp(item.timestamp)
+        cell: (item: HistoryTableData) => <AcmTimestamp timestamp={item.lastTimestamp} />,
+        exportContent: (item: HistoryTableData) => {
+          if (item.lastTimestamp) {
+            return getISOStringTimestamp(item.lastTimestamp)
           }
         },
       },
@@ -166,29 +201,36 @@ export function PolicyDetailsHistory() {
 
   return (
     <PageSection hasBodyWrapper={false}>
-      <Title headingLevel="h3">{clusterName}</Title>
-      <Title headingLevel="h4">{t('Template: {{templateName}}', { templateName })}</Title>
-      <AcmTableStateProvider localStorageKey="grc-status-view">
-        <AcmTable<HistoryTableData>
-          aria-label={t('Policy history table')}
-          showExportButton
-          exportFilePrefix={`${policyName}-${policyNamespace}-${clusterName}-${templateName}`}
-          items={statusItems}
-          emptyState={
-            <AcmEmptyState
-              title={t('No history')}
-              message={t('There is no history for the policy template on this cluster.')}
+      {templateError && !templateLoading && !(missing && dependencyBlocked) && (
+        <AcmAlert variant="danger" title={templateError.errorMessage} isInline noClose />
+      )}
+      {(statusItems.length > 0 || !templateError) && (
+        <>
+          <Title headingLevel="h3">{clusterName}</Title>
+          <Title headingLevel="h4">{t('Template: {{templateName}}', { templateName })}</Title>
+          <AcmTableStateProvider localStorageKey="grc-status-view">
+            <AcmTable<HistoryTableData>
+              aria-label={t('Policy history table')}
+              showExportButton
+              exportFilePrefix={`${policyName}-${policyNamespace}-${clusterName}-${templateName}`}
+              items={statusItems}
+              emptyState={
+                <AcmEmptyState
+                  title={t('No history')}
+                  message={t('There is no history for the policy template on this cluster.')}
+                />
+              }
+              columns={columns}
+              keyFn={(item) => `${item.message}.${item.lastTimestamp}`}
+              initialSort={{
+                index: 2,
+                direction: 'desc',
+              }}
+              fuseThreshold={0}
             />
-          }
-          columns={columns}
-          keyFn={(item) => `${item.message}.${item.timestamp}`}
-          initialSort={{
-            index: 2,
-            direction: 'desc',
-          }}
-          fuseThreshold={0}
-        />
-      </AcmTableStateProvider>
+          </AcmTableStateProvider>
+        </>
+      )}
     </PageSection>
   )
 }

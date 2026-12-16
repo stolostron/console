@@ -10,10 +10,12 @@ type ControlPlaneProps = {
   onBack: () => void
   onCancel: () => void
   customCatalogSection?: any
+  cardWidth?: number
+  catalogSectionBackgroundColor?: string
 }
 
 export const GetControlPlane = (props: ControlPlaneProps) => {
-  const { pageHeader, cards, onBack, onCancel, customCatalogSection } = props
+  const { pageHeader, cards, onBack, onCancel, customCatalogSection, cardWidth, catalogSectionBackgroundColor } = props
   const keyFn = useCallback((card: ICatalogCard) => card.id, [])
   return (
     <AcmPage header={pageHeader}>
@@ -24,6 +26,8 @@ export const GetControlPlane = (props: ControlPlaneProps) => {
         onBack={onBack}
         onCancel={onCancel}
         customCatalogSection={customCatalogSection}
+        cardWidth={cardWidth}
+        catalogSectionBackgroundColor={catalogSectionBackgroundColor}
       />
     </AcmPage>
   )
