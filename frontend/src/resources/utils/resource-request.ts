@@ -844,30 +844,30 @@ export async function fetchRetry<T>(options: {
       })
     } catch (err) {
       if (options.signal?.aborted) {
-        // throw new ResourceError(ResourceErrorCode.RequestAborted)
+        throw new ResourceError(ResourceErrorCode.RequestAborted)
       }
 
       if (retries === 0) {
         if (err instanceof Error) {
           if (typeof (err as any)?.code === 'string') {
-            // switch ((err as any)?.code) {
-            //   case 'ETIMEDOUT':
-            //     throw new ResourceError(ResourceErrorCode.Timeout)
-            //   case 'ECONNRESET':
-            //     throw new ResourceError(ResourceErrorCode.ConnectionReset)
-            //   case 'ENOTFOUND':
-            //     throw new ResourceError(ResourceErrorCode.NotFound)
-            // }
+            switch ((err as any)?.code) {
+              case 'ETIMEDOUT':
+                throw new ResourceError(ResourceErrorCode.Timeout)
+              case 'ECONNRESET':
+                throw new ResourceError(ResourceErrorCode.ConnectionReset)
+              case 'ENOTFOUND':
+                throw new ResourceError(ResourceErrorCode.NotFound)
+            }
           } else if (typeof (err as any)?.code === 'number') {
-            // if (ResourceErrorCodes.includes((err as any)?.code)) {
-            //   throw new ResourceError((err as any)?.code, err.message)
-            // }
+            if (ResourceErrorCodes.includes((err as any)?.code)) {
+              throw new ResourceError((err as any)?.code, err.message)
+            }
           } else if (err.message === 'Network Error') {
-            // throw new ResourceError(ResourceErrorCode.NetworkError)
+            throw new ResourceError(ResourceErrorCode.NetworkError)
           }
         }
         console.log(err)
-        //throw new ResourceError(ResourceErrorCode.Unknown, `Unknown error code: ${(err as any)?.code}`)
+        throw new ResourceError(ResourceErrorCode.Unknown, `Unknown error code: ${(err as any)?.code}`)
       }
     }
 
