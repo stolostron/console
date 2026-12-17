@@ -31,6 +31,8 @@ import { AcmEmptyState, IAlertContext } from '../../../ui-components'
 import ResourceLabels from '../../Applications/components/ResourceLabels'
 import { DiscoveredPolicyItem, DiscoveredPolicyTableItem } from '../discovered/useFetchPolicies'
 import { PolicyTableItem } from '../policies/Policies'
+import { getSourceText, parseDiscoveredPolicies, parseStringMap, resolveSource } from './discoveredPolicyUtils'
+export { getSourceText, parseDiscoveredPolicies, parseStringMap, resolveSource }
 export interface PolicyCompliance {
   policyName: string
   policyNamespace: string
@@ -293,91 +295,6 @@ export function resolveExternalStatus(policy: Policy) {
   return managedFields.some((mf: any) => knownExternalManagerPatterns.some((p) => p.test(mf.manager ?? 'none')))
 }
 
-// This function may need some revision/testing
-/* istanbul ignore next */
-export const resolveSource = (
-  annotations: { [key: string]: string },
-  helmReleases: HelmRelease[],
-  channels: Channel[],
-  subscriptions: Subscription[]
-) => {
-  function getHelmReleaseMap(helmReleases: HelmRelease[]) {
-    const resourceMap = new Map()
-    helmReleases.forEach((helmRelease: HelmRelease) => {
-      resourceMap.set(`${helmRelease.metadata.namespace}/${helmRelease.metadata.name}`, helmRelease)
-    })
-    return resourceMap
-  }
-
-  function getSubscriptionMap(subscriptions: Subscription[]) {
-    const resourceMap: Record<string, Subscription | undefined> = {}
-    subscriptions.forEach((subscription: Subscription) => {
-      resourceMap[`${subscription.metadata.namespace}/${subscription.metadata.name}`] = subscription
-    })
-    return resourceMap
-  }
-
-  function getChannelMap(channels: Channel[]) {
-    const channelMap: Record<string, Channel | undefined> = {}
-    channels.forEach((channel: Channel) => {
-      channelMap[`${channel.metadata.namespace}/${channel.metadata.name}`] = channel
-    })
-    return channelMap
-  }
-
-  const getAnnotations = (item: any) => item?.metadata?.annotations ?? {}
-  const getHostingSubscription = (annotations: any) =>
-    annotations['apps.open-cluster-management.io/hosting-subscription']
-  let hostingSubscription = getHostingSubscription(annotations)
-  if (!hostingSubscription) {
-    // check if this policy was deployed by a Helm release
-    const releaseNamespace = annotations['meta.helm.sh/release-namespace']
-    const releaseName = annotations['meta.helm.sh/release-name']
-    if (releaseNamespace && releaseName) {
-      const helmReleaseMap = getHelmReleaseMap(helmReleases)
-      const helmRelease = helmReleaseMap.get(`${releaseNamespace}/${releaseName}`)
-      const helmReleaseAnnotations = getAnnotations(helmRelease)
-      hostingSubscription = getHostingSubscription(helmReleaseAnnotations)
-    }
-  }
-  if (hostingSubscription) {
-    const subscriptionMap = getSubscriptionMap(subscriptions)
-    const channelMap = getChannelMap(channels)
-    const subscription = subscriptionMap[hostingSubscription]
-    const channel = channelMap[subscription?.spec.channel ?? '']
-    if (subscription && channel) {
-      const subscriptionAnnotations = getAnnotations(subscription)
-      const getGitAnnotation = (annotations: any, name: string) =>
-        annotations[`apps.open-cluster-management.io/git-${name}`] ||
-        annotations[`apps.open-cluster-management.io/github-${name}`]
-      return {
-        bucketPath: subscriptionAnnotations['apps.open-cluster-management.io/bucket-path'],
-        gitPath: getGitAnnotation(subscriptionAnnotations, 'path'),
-        gitBranch: getGitAnnotation(subscriptionAnnotations, 'branch'),
-        gitCommit: getGitAnnotation(subscriptionAnnotations, 'commit'),
-        type: channel.spec.type ?? '',
-        pathName: channel.spec.pathname ?? '',
-        package: subscription.spec.name ?? '',
-        packageFilterVersion: subscription.spec.packageFilter?.version ?? '',
-      }
-    }
-  }
-  return null
-}
-
-/* istanbul ignore next */
-export const getSourceText = (policySource: any, isExternal: boolean, t: TFunction) => {
-  if (policySource.type) {
-    const channelType = (policySource.type && policySource.type.toLowerCase()) || ''
-    const normalizedChannelType: string = channelType === 'github' ? 'git' : channelType
-    return normalizedChannelType.charAt(0).toUpperCase() + normalizedChannelType.slice(1)
-  } else if (isExternal) {
-    return t('External')
-  } else {
-    return t('Local')
-  }
-}
-
 export function getSource(policySource: any, isExternal: boolean, t: TFunction) {
   if (policySource) {
     return (
@@ -385,7 +302,7 @@ export function getSource(policySource: any, isExternal: boolean, t: TFunction) 
       <ResourceLabels appRepos={[policySource]} showSubscriptionAttributes={true} isArgoApp={false} translation={t} />
     )
   } else {
-    return getSourceText(policySource, isExternal, t)
+    return getSourceText(policySource, isExternal, (key) => t(key))
   }
 }
 
@@ -650,27 +567,6 @@ export function hasInformOnlyPolicies(items: Array<PolicyTableItem>): boolean {
   return true
 }
 
-// Transform maps in a string format (e.g "hello=world; world=hello") to key and value maps.
-/* istanbul ignore next */
-export const parseStringMap = (
-  anoString: string
-): {
-  [key: string]: string
-} => {
-  const parsed = anoString?.split('; ') ?? []
-  const result: {
-    [key: string]: string
-  } = {}
-  for (const keyEqualVal of parsed) {
-    const kv = keyEqualVal.split('=')
-    if (kv.length == 2) {
-      result[kv[0]] = kv[1]
-    }
-  }
-
-  return result
-}
-
 // type guard
 function isPolicy(object: Policy | DiscoveredPolicyItem): object is Policy {
   return object && (object as Policy).metadata !== undefined
@@ -793,22 +689,6 @@ export function parseDiscoveredPolicyLabels(data: DiscoveredPolicyTableItem[]) {
       return { label: lbl, value: lbl }
     }),
   }
-}
-
-/* istanbul ignore next */
-export const parseDiscoveredPolicies = (data: any): any => {
-  return JSON.parse(JSON.stringify(data), (k, v: string) => {
-    if (['disabled', '_isExternal', '_hubClusterResource', 'deploymentAvailable', 'upgradeAvailable'].includes(k)) {
-      if (v === 'true') return true
-      return v === 'false' ? false : v
-    }
-
-    if (k === 'totalViolations') {
-      return Number.parseInt(v)
-    }
-
-    return v
-  })
 }
 
 export const emptyResources = (isVAPB: boolean, isGatekeeperMutation: boolean, t: TFunction): JSX.Element => {
