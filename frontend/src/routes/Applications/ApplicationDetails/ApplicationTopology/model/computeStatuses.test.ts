@@ -5,25 +5,16 @@
 jest.mock('./resourceStatusesArgo', () => ({
   getArgoResourceStatuses: jest.fn().mockResolvedValue({
     resourceStatuses: { mocked: 'argo' },
-    relatedResources: { argoRel: true },
   }),
 }))
 jest.mock('./resourceStatusesAppSet', () => ({
   getAppSetResourceStatuses: jest.fn().mockResolvedValue({
     resourceStatuses: { mocked: 'appset' },
-    relatedResources: { appsetRel: true },
-  }),
-}))
-jest.mock('./resourceStatusesSubscription', () => ({
-  getSubscriptionResourceStatuses: jest.fn().mockResolvedValue({
-    resourceStatuses: { mocked: 'subscription' },
-    relatedResources: { subRel: true },
   }),
 }))
 
 import { getArgoResourceStatuses } from './resourceStatusesArgo'
 import { getAppSetResourceStatuses } from './resourceStatusesAppSet'
-import { getSubscriptionResourceStatuses } from './resourceStatusesSubscription'
 
 import {
   calculateArgoClusterStatus,
@@ -33,21 +24,15 @@ import {
   getPulseForData,
   getPulseStatusForArgoApp,
   getPulseStatusForCluster,
-  getPulseStatusForSubscription,
   getResourceStatuses,
-  getShapeTypeForSubscription,
 } from './computeStatuses'
 import { setAppSetDeployStatus } from './NodeDetailsProviderStatuses'
 import { setPlacementDeployStatus } from './NodeDetailsProviderStatuses'
 import { setApplicationDeployStatus } from './NodeDetailsProviderStatuses'
-import { setSubscriptionDeployStatus } from './NodeDetailsProviderStatuses'
 import { setPodDeployStatus } from './NodeDetailsProviderStatuses'
 import { setResourceDeployStatus } from './NodeDetailsProviderStatuses'
 import {
-  appNoChannelGreen,
-  appNoChannelRed,
   appSetDeployable,
-  appSubDeployable,
   appSetDesignFalse,
   clusterNode,
   deploymentNodeNoPodModel,
@@ -61,15 +46,9 @@ import {
   genericNodeInputRed2,
   genericNodeYellow,
   genericNodeYellowNotDefined,
-  packageNodeOrange,
   persVolumePendingStateGreen,
   persVolumePendingStateYellow,
   placementDeployable,
-  subscriptionGreenNotPlacedYellow,
-  subscriptionInputNotPlaced,
-  subscriptionInputRed,
-  subscriptionInputRed1,
-  subscriptionInputYellow,
   ansibleError,
   ansibleError2,
   ansibleErrorAllClusters,
@@ -131,51 +110,6 @@ describe('getPulseForData', () => {
   })
 })
 
-describe('setSubscriptionDeployStatus', () => {
-  const activeFilters: ActiveFilters = {}
-
-  it('setSubscriptionDeployStatus subscription input red', () => {
-    const result = setSubscriptionDeployStatus(subscriptionInputRed, [], activeFilters, t, 'local-cluster')
-    expect(result).toEqual(expect.arrayContaining([]))
-  })
-})
-
-describe('setSubscriptionDeployStatus', () => {
-  const activeFilters: ActiveFilters = {}
-
-  it('setSubscriptionDeployStatus subscription input red1', () => {
-    const result = setSubscriptionDeployStatus(subscriptionInputRed1, [], activeFilters, t, 'local-cluster')
-    expect(result).toEqual(expect.arrayContaining([]))
-  })
-})
-
-describe('setSubscriptionDeployStatus', () => {
-  const activeFilters: ActiveFilters = {}
-
-  it('setSubscriptionDeployStatus subscription input yellow', () => {
-    const result = setSubscriptionDeployStatus(subscriptionInputYellow, [], activeFilters, t, 'local-cluster')
-    expect(result).toEqual(expect.arrayContaining([]))
-  })
-})
-
-describe('setSubscriptionDeployStatus', () => {
-  const activeFilters: ActiveFilters = {}
-
-  it('setSubscriptionDeployStatus subscription input not placed', () => {
-    const result = setSubscriptionDeployStatus(subscriptionInputNotPlaced, [], activeFilters, t, 'local-cluster')
-    expect(result).toEqual(expect.arrayContaining([]))
-  })
-})
-
-describe('setSubscriptionDeployStatus', () => {
-  const activeFilters: ActiveFilters = {}
-
-  it('setSubscriptionDeployStatus subscription green not placed yellow', () => {
-    const result = setSubscriptionDeployStatus(subscriptionGreenNotPlacedYellow, [], activeFilters, t, 'local-cluster')
-    expect(result).toEqual(expect.arrayContaining([]))
-  })
-})
-
 describe('setResourceDeployStatus', () => {
   const activeFilters: ActiveFilters = {}
 
@@ -208,15 +142,6 @@ describe('setResourceDeployStatus', () => {
 
   it('setResourceDeployStatus generic node yellow not defined', () => {
     const result = setResourceDeployStatus(genericNodeYellowNotDefined, [], activeFilters, t, 'local-cluster')
-    expect(result).toEqual(expect.arrayContaining([]))
-  })
-})
-
-describe('setResourceDeployStatus', () => {
-  const activeFilters: ActiveFilters = {}
-
-  it('setResourceDeployStatus package node orange', () => {
-    const result = setResourceDeployStatus(packageNodeOrange, [], activeFilters, t, 'local-cluster')
     expect(result).toEqual(expect.arrayContaining([]))
   })
 })
@@ -298,27 +223,6 @@ describe('setPodDeployStatus', () => {
 
   it('setPodDeployStatus deployment node no pod model', () => {
     const result = setPodDeployStatus(deploymentNodeNoPodModel, [], activeFilters, t, 'local-cluster')
-    expect(result).toEqual(expect.arrayContaining([]))
-  })
-})
-
-describe('setApplicationDeployStatus', () => {
-  it('setApplicationDeployStatus app no channel green', () => {
-    const result = setApplicationDeployStatus(appNoChannelGreen, [], t, 'local-cluster')
-    expect(result).toEqual(expect.arrayContaining([]))
-  })
-})
-
-describe('setApplicationDeployStatus', () => {
-  it('setApplicationDeployStatus app no channel red', () => {
-    const result = setApplicationDeployStatus(appNoChannelRed, [], t, 'local-cluster')
-    expect(result).toEqual(expect.arrayContaining([]))
-  })
-})
-
-describe('setApplicationDeployStatus', () => {
-  it('setApplicationDeployStatus app sub deployable', () => {
-    const result = setApplicationDeployStatus(appSubDeployable, [], t, 'local-cluster')
     expect(result).toEqual(expect.arrayContaining([]))
   })
 })
@@ -500,22 +404,6 @@ describe('computeNodeStatus node type variations', () => {
     expect(result).toEqual('red')
   })
 
-  it('should handle subscription node type with isBlocked true', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        pulse: 'green',
-        isBlocked: true,
-        isDesign: true,
-      },
-      name: 'test-subscription',
-      namespace: 'test-ns',
-      id: 'test-id',
-    } as any
-    const result = computeNodeStatus(node, true, t, 'local-cluster')
-    expect(result).toEqual('blocked')
-  })
-
   it('should handle cluster node type', () => {
     const node = {
       type: 'cluster',
@@ -536,7 +424,7 @@ describe('computeNodeStatus node type variations', () => {
 describe('setApplicationDeployStatus comprehensive tests', () => {
   it('should return details unchanged for non-application node types', () => {
     const node = {
-      type: 'subscription',
+      type: 'deployment',
       specs: { isDesign: true },
     } as any
     const details: any[] = []
@@ -552,22 +440,6 @@ describe('setApplicationDeployStatus comprehensive tests', () => {
     const details: any[] = []
     const result = setApplicationDeployStatus(node, details, t, 'local-cluster')
     expect(result).toEqual(details)
-  })
-
-  it('should handle application with no channels and show error', () => {
-    const node = {
-      type: 'application',
-      specs: {
-        isDesign: true,
-        channels: null,
-      },
-      namespace: 'test-ns',
-      id: 'test-id',
-    } as any
-    const details: any[] = []
-    const result = setApplicationDeployStatus(node, details, t, 'local-cluster')
-    expect(result.length).toBeGreaterThan(0)
-    expect(result.some((detail) => detail.status === 'failure')).toBe(true)
   })
 
   it('should handle applicationset node type', () => {
@@ -598,83 +470,6 @@ describe('setApplicationDeployStatus comprehensive tests', () => {
     const details: any[] = []
     setApplicationDeployStatus(node, details, t, 'local-cluster')
     expect(details).toBeDefined()
-  })
-})
-
-// Tests for setSubscriptionDeployStatus with various scenarios
-describe('setSubscriptionDeployStatus comprehensive tests', () => {
-  it('should return details unchanged for non-subscription node types', () => {
-    const node = {
-      type: 'application',
-      specs: { isDesign: true },
-    } as any
-    const details: any[] = []
-    const result = setSubscriptionDeployStatus(node, details, {}, t, 'local-cluster')
-    expect(result).toEqual(details)
-  })
-
-  it('should return details unchanged for deployable subscription', () => {
-    const node = {
-      type: 'subscription',
-      specs: { isDesign: true },
-      isDeployable: true,
-    } as any
-    const details: any[] = []
-    const result = setSubscriptionDeployStatus(node, details, {}, t, 'local-cluster')
-    expect(result).toEqual(details)
-  })
-
-  it('should return details unchanged for subscription with isDesign false', () => {
-    const node = {
-      type: 'subscription',
-      specs: { isDesign: false },
-    } as any
-    const details: any[] = []
-    const result = setSubscriptionDeployStatus(node, details, {}, t, 'local-cluster')
-    expect(result).toEqual(details)
-  })
-
-  it('should handle subscription with time window configuration', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        isDesign: true,
-        raw: {
-          spec: {
-            timewindow: {
-              windowtype: 'active',
-              location: 'UTC',
-              daysofweek: ['monday', 'tuesday'],
-              hours: [{ start: '09:00', end: '17:00' }],
-            },
-          },
-          status: { message: 'cluster1:active,cluster2:blocked' },
-        },
-        isBlocked: false,
-      },
-      namespace: 'test-ns',
-      id: 'test-id',
-    } as any
-    const details: any[] = []
-    const result = setSubscriptionDeployStatus(node, details, {}, t, 'local-cluster')
-    expect(result.length).toBeGreaterThan(0)
-  })
-
-  it('should handle subscription with local placement', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        isDesign: true,
-        raw: {
-          spec: { placement: { local: true } },
-        },
-      },
-      namespace: 'test-ns',
-      id: 'test-id',
-    } as any
-    const details: any[] = []
-    const result = setSubscriptionDeployStatus(node, details, {}, t, 'local-cluster')
-    expect(result.length).toBeGreaterThan(0)
   })
 })
 
@@ -929,30 +724,12 @@ describe('Error handling and edge cases', () => {
     const result = setApplicationDeployStatus(node, [], t, 'local-cluster')
     expect(Array.isArray(result)).toBe(true)
   })
-
-  it('should handle node with deeply nested missing properties', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        isDesign: true,
-        raw: {
-          spec: {
-            timewindow: null,
-          },
-          status: null,
-        },
-      },
-    } as any
-    expect(() => {
-      setSubscriptionDeployStatus(node, [], {}, t, 'local-cluster')
-    }).not.toThrow()
-  })
 })
 
 // Tests for type validation using types from types.ts
 describe('Type validation tests', () => {
   it('should use proper PulseColor type values', () => {
-    const validPulseColors = ['red', 'green', 'yellow', 'orange', 'blocked', 'spinner']
+    const validPulseColors = ['red', 'green', 'yellow', 'orange', 'spinner', 'sync']
     const node = {
       type: 'application',
       specs: { pulse: 'green' },
@@ -971,7 +748,6 @@ describe('Type validation tests', () => {
       type: 'application',
       specs: {
         isDesign: true,
-        channels: null,
       },
       namespace: 'test-ns',
       id: 'test-id',
@@ -985,21 +761,6 @@ describe('Type validation tests', () => {
       expect(validStatusTypes).toContain(detail.status)
     })
   })
-
-  it('should use proper ActiveFilters type structure', () => {
-    const activeFilters: ActiveFilters = {
-      resourceStatuses: new Set(['checkmark', 'warning', 'pending', 'failure']),
-    }
-
-    const node = {
-      type: 'subscription',
-      specs: { isDesign: true },
-    } as any
-
-    expect(() => {
-      setSubscriptionDeployStatus(node, [], activeFilters, t, 'local-cluster')
-    }).not.toThrow()
-  })
 })
 
 // Integration tests that test multiple functions working together
@@ -1009,8 +770,15 @@ describe('Integration tests', () => {
       type: 'application',
       specs: {
         isDesign: true,
-        channels: null,
         pulse: 'green',
+        raw: {
+          apiVersion: 'argoproj.io/v1alpha1',
+          status: {
+            health: { status: 'Degraded' },
+            conditions: [],
+          },
+        },
+        relatedApps: [{ name: 'child-app' }],
       },
       name: 'test-app',
       namespace: 'test-ns',
@@ -1027,48 +795,6 @@ describe('Integration tests', () => {
 
     expect(result.length).toBeGreaterThan(0)
     expect(result.some((detail) => detail.status === 'failure')).toBe(true)
-  })
-
-  it('should handle complete subscription workflow with status computation and details', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        isDesign: true,
-        isBlocked: false,
-        raw: {
-          spec: {
-            timewindow: {
-              windowtype: 'active',
-              location: 'UTC',
-            },
-          },
-          status: { message: 'cluster1:active' },
-        },
-        subscriptionModel: {
-          'test-cluster': [
-            {
-              name: 'test-sub',
-              namespace: 'test-ns',
-              cluster: 'test-cluster',
-              status: 'Subscribed',
-            },
-          ],
-        },
-      },
-      name: 'test-subscription',
-      namespace: 'test-ns',
-      id: 'test-id',
-    } as any
-
-    // Compute node status
-    const pulse = computeNodeStatus(node, true, t, 'local-cluster')
-    expect(pulse).toBeDefined()
-
-    // Set subscription deployment status
-    const details: DetailItem[] = []
-    const result = setSubscriptionDeployStatus(node, details, {}, t, 'local-cluster')
-
-    expect(result.length).toBeGreaterThan(0)
   })
 
   it('should handle complete pod resource workflow', () => {
@@ -1165,57 +891,14 @@ describe('Integration tests', () => {
     expect(result.some((detail) => detail.status === 'failure')).toBe(true)
   })
 
-  it('should handle workflow with active filters', () => {
-    const activeFilters: ActiveFilters = {
-      resourceStatuses: new Set(['failure', 'warning']),
-    }
-
-    const node = {
-      type: 'subscription',
-      specs: {
-        isDesign: true,
-        subscriptionModel: {
-          'test-cluster': [
-            {
-              name: 'test-sub',
-              namespace: 'test-ns',
-              cluster: 'test-cluster',
-              status: 'Failed',
-            },
-          ],
-        },
-      },
-      name: 'test-subscription',
-      namespace: 'test-ns',
-      id: 'test-id',
-    } as any
-
-    // Compute node status
-    const pulse = computeNodeStatus(node, true, t, 'local-cluster')
-    expect(pulse).toBeDefined()
-
-    // Set subscription deployment status with filters
-    const details: DetailItem[] = []
-    const result = setSubscriptionDeployStatus(node, details, activeFilters, t, 'local-cluster')
-
-    expect(result.length).toBeGreaterThan(0)
-  })
-
   it('should handle workflow with multiple node types in sequence', () => {
     const nodes = [
       {
         type: 'application',
-        specs: { isDesign: true, channels: null },
+        specs: { isDesign: true },
         name: 'test-app',
         namespace: 'test-ns',
         id: 'app-id',
-      },
-      {
-        type: 'subscription',
-        specs: { isDesign: true },
-        name: 'test-sub',
-        namespace: 'test-ns',
-        id: 'sub-id',
       },
       {
         type: 'deployment',
@@ -1234,9 +917,6 @@ describe('Integration tests', () => {
         case 'application':
           setApplicationDeployStatus(node, details, t, 'local-cluster')
           break
-        case 'subscription':
-          setSubscriptionDeployStatus(node, details, {}, t, 'local-cluster')
-          break
         case 'deployment':
           setPodDeployStatus(node, details, {}, t, 'local-cluster')
           break
@@ -1245,7 +925,7 @@ describe('Integration tests', () => {
       return { pulse, detailsCount: details.length }
     })
 
-    expect(results).toHaveLength(3)
+    expect(results).toHaveLength(2)
     results.forEach((result) => {
       expect(result.pulse).toBeDefined()
       expect(result.detailsCount).toBeGreaterThanOrEqual(0)
@@ -1401,83 +1081,6 @@ describe('computeStatuses exported helpers', () => {
   it('computeNodeStatus treats deployable placementDecision without model as green', () => {
     const pulse = computeNodeStatus(placementDeployable, true, t, 'local-cluster')
     expect(pulse).toEqual('green')
-  })
-
-  it('computeNodeStatus uses subscription-specific status for design-time subscription', () => {
-    const node = {
-      type: 'subscription',
-      name: 'sub',
-      namespace: 'default',
-      id: 'member--clusters--feng--default--app--subscription--sub1',
-      specs: {
-        isDesign: true,
-        isBlocked: false,
-        subscriptionModel: {
-          feng: [{ cluster: 'feng', status: 'Subscribed' }],
-        },
-        clustersNames: ['feng'],
-        searchClusters: [{ name: 'feng', status: 'ok' }],
-      },
-    } as any
-    const pulse = computeNodeStatus(node, true, t, 'local-cluster')
-    expect(['green', 'yellow']).toContain(pulse)
-    expect(node.specs.shapeType).toBeDefined()
-  })
-
-  it('getPulseStatusForSubscription returns orange when subscription model is missing', () => {
-    const node = { type: 'subscription', specs: {} } as any
-    expect(getPulseStatusForSubscription(node, 'local-cluster')).toEqual('orange')
-  })
-
-  it('getPulseStatusForSubscription marks red for failed report results', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        subscriptionModel: {
-          c1: [{ cluster: 'c1', status: 'Subscribed' }],
-        },
-        raw: { status: { statuses: {} } },
-      },
-      report: { results: [{ result: 'failed', source: 'c1' }] },
-    } as any
-    expect(getPulseStatusForSubscription(node, 'local-cluster')).toEqual('red')
-  })
-
-  it('getPulseStatusForSubscription turns yellow for failed package phase when pulse was green', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        subscriptionModel: {
-          c1: [{ cluster: 'c1', status: 'Subscribed' }],
-        },
-        raw: {
-          status: {
-            statuses: {
-              c1: {
-                packages: { pkg1: { phase: 'Failed' } },
-              },
-            },
-          },
-        },
-      },
-    } as any
-    expect(getPulseStatusForSubscription(node, 'local-cluster')).toEqual('yellow')
-  })
-
-  it('getShapeTypeForSubscription returns subscriptionblocked when status message indicates blocked', () => {
-    const node = {
-      type: 'subscription',
-      specs: { raw: { status: { message: 'Blocked by policy' } } },
-    } as any
-    expect(getShapeTypeForSubscription(node)).toEqual('subscriptionblocked')
-  })
-
-  it('getShapeTypeForSubscription returns subscription when not blocked', () => {
-    const node = {
-      type: 'subscription',
-      specs: { raw: { status: { message: 'Active' } } },
-    } as any
-    expect(getShapeTypeForSubscription(node)).toEqual('subscription')
   })
 
   it('getPulseStatusForArgoApp returns pending when a related app has empty health', () => {
@@ -1657,81 +1260,9 @@ describe('computeStatuses exported helpers', () => {
     const flux = await getResourceStatuses({ isFluxApp: true } as any, appData, topology)
     expect(flux.resourceStatuses).toEqual({ items: [] })
 
-    const sub = await getResourceStatuses({} as any, appData, topology)
-    expect(getSubscriptionResourceStatuses).toHaveBeenCalled()
-    expect(sub.resourceStatuses).toEqual({ mocked: 'subscription' })
-  })
-
-  it('getPulseStatusForSubscription sets yellow when nothing is placed but pulse stayed green', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        subscriptionModel: {
-          c1: [{ cluster: 'c1' }],
-        },
-        clustersNames: ['c1'],
-        searchClusters: [{ name: 'c1', status: 'ok' }],
-      },
-    } as any
-    expect(getPulseStatusForSubscription(node, 'local-cluster')).toEqual('yellow')
-  })
-
-  it('getPulseStatusForSubscription flags failed packages after subscription rows stay green', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        subscriptionModel: {
-          c1: [{ cluster: 'c1' }],
-        },
-        raw: {
-          status: {
-            statuses: {
-              c1: { packages: { p1: { phase: 'Failed' } } },
-            },
-          },
-        },
-      },
-    } as any
-    expect(getPulseStatusForSubscription(node, 'local-cluster')).toEqual('yellow')
-  })
-
-  it('getPulseStatusForSubscription applies package failure when subscription placement is green', () => {
-    const node = {
-      type: 'subscription',
-      specs: {
-        subscriptionModel: {
-          c1: [{ cluster: 'c1', status: 'Subscribed' }],
-        },
-        clustersNames: ['c1'],
-        searchClusters: [{ name: 'c1', status: 'ok' }],
-        raw: {
-          status: {
-            statuses: {
-              c1: { packages: { p1: { phase: 'Failed' } } },
-            },
-          },
-        },
-      },
-    } as any
-    expect(getPulseStatusForSubscription(node, 'local-cluster')).toEqual('yellow')
-  })
-
-  it('computeNodeStatus routes non-design subscription through generic node logic', () => {
-    const node = {
-      type: 'subscription',
-      name: 'sub',
-      namespace: 'ns',
-      id: 'member--member--deployable--member--clusters--feng--ns--app--subscription--sub1',
-      specs: {
-        isDesign: false,
-        subscriptionModel: {
-          feng: [{ name: 'sub', namespace: 'ns', cluster: 'feng', status: 'Subscribed' }],
-        },
-        clustersNames: ['feng'],
-        searchClusters: [{ name: 'feng', status: 'ok' }],
-      },
-    } as any
-    expect(computeNodeStatus(node, true, t, 'local-cluster')).toBeDefined()
+    await expect(getResourceStatuses({} as any, appData, topology)).rejects.toThrow(
+      'Unsupported application type for topology statuses'
+    )
   })
 
   it('getPulseStatusForArgoApp returns warning when only some related apps are healthy', () => {

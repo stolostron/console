@@ -31,7 +31,6 @@ export const acmResourceRouteHandler: ResourceRouteHandler = ({ cluster, namespa
         name: resourceName,
       })
 
-    case 'application.app.k8s.io':
     case 'application.argoproj.io': {
       if (!resourceNamespace) {
         return undefined

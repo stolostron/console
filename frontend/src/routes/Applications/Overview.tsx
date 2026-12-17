@@ -35,9 +35,6 @@ import { rbacCreate, rbacDelete, useIsAnyNamespaceAuthorized } from '../../lib/r
 import { fetchAggregate, IRequestListView, SupportedAggregate, useAggregate } from '../../lib/useAggregates'
 import { NavigationPath } from '../../NavigationPath'
 import {
-  ApplicationApiVersion,
-  ApplicationDefinition,
-  ApplicationKind,
   ApplicationSet,
   ApplicationSetApiVersion,
   ApplicationSetDefinition,
@@ -140,14 +137,11 @@ function isFluxApplication(label: string) {
 export function getApplicationName(application: IApplicationResource, search: string) {
   let clusterQuery = ''
   let apiVersion = `${application.kind.toLowerCase()}.${application.apiVersion?.split('/')[0]}`
-  if (
-    (application.apiVersion === ArgoApplicationApiVersion && application.kind === ArgoApplicationKind) ||
-    (application.kind !== ApplicationKind && application.kind !== ApplicationSetKind)
-  ) {
+  if (application.kind !== ApplicationSetKind) {
     const cluster = application.status?.cluster
     clusterQuery = cluster ? `&cluster=${cluster}` : ''
   }
-  if (application.apiVersion !== ApplicationApiVersion && application.apiVersion !== ArgoApplicationApiVersion) {
+  if (application.apiVersion !== ArgoApplicationApiVersion) {
     const labels = (application as OCPAppResource).label
     if (
       labels.includes(`${fluxAnnotations.git[0]}=`) ||
@@ -341,8 +335,7 @@ export function exportApplicationStatusGroup(resource: IResource, type: 'health'
   }
   return '-'
 }
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export const getApplicationRepos = (resource: IResource, ..._rest: unknown[]) => {
+export const getApplicationRepos = (resource: IResource) => {
   if (resource.apiVersion !== ArgoApplicationApiVersion) {
     return undefined
   }
@@ -399,9 +392,8 @@ export function truncateSourceName(name: string, maxLength = MAX_SOURCE_NAME_LEN
   return name
 }
 
-/** Unique display names for application sources (Argo/Subscription path, or helm chart as fallback). */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function getApplicationSourceNames(resource: IResource, ..._rest: unknown[]): string[] {
+/** Unique display names for Argo application sources, or the Helm chart as fallback. */
+export function getApplicationSourceNames(resource: IResource): string[] {
   const repos = getApplicationRepos(resource) ?? []
   const names: string[] = []
   const seen = new Set<string>()
@@ -978,8 +970,6 @@ function ApplicationsOverviewContent() {
   )
 
   const navigate = useNavigate()
-  const canCreateApplication = useIsAnyNamespaceAuthorized(rbacCreate(ApplicationDefinition))
-
   const canCreateApplicationSet = useIsAnyNamespaceAuthorized(rbacCreate(ApplicationSetDefinition))
   const canDeleteApplicationSet = useIsAnyNamespaceAuthorized(rbacDelete(ApplicationSetDefinition))
   const { hasGitOpsCluster, isArgoCDAgentModeEnabled, isPushModelEnabled } = useApplicationGitOpsMode()
@@ -1094,8 +1084,6 @@ function ApplicationsOverviewContent() {
               canRemove: canDeleteApplicationSet,
               resource: resource,
               loading: false,
-              selected: [],
-              shared: [],
               appSetPlacement: appSetPlacementData[0] as string,
               appSetsSharingPlacement: appSetPlacementData[1] as string[],
               appKind: resource.kind,
@@ -1127,7 +1115,7 @@ function ApplicationsOverviewContent() {
               tooltipProps: appAction?.tooltipProps,
               addSeparator: appAction?.addSeparator,
               isAriaDisabled: appAction?.isAriaDisabled,
-              isDisabled: !canCreateApplication || (appAction?.isDisabled ? appAction?.isDisabled(resource) : false),
+              isDisabled: appAction?.isDisabled ? appAction.isDisabled(resource) : false,
               title: appAction.title,
               click: (item) => {
                 setPluginModal(<ModalComp isOpen={true} close={close} resource={item} />)
@@ -1139,7 +1127,7 @@ function ApplicationsOverviewContent() {
 
       return actions
     },
-    [t, acmExtensions, navigate, canDeleteApplicationSet, canCreateApplication, localCluster]
+    [t, acmExtensions, navigate, canDeleteApplicationSet, localCluster]
   )
 
   const appCreationButton = useMemo(() => {

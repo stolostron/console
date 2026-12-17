@@ -3,7 +3,6 @@ import { getClusterName, isDeployableResource } from '../helpers/diagram-helpers
 import { addDiagramDetails } from './topologyDetails'
 import { computeNodeStatus } from './computeStatuses'
 import { getArgoTopology } from './topologyArgo'
-import { getSubscriptionTopology } from './topologySubscription'
 import { getAppSetTopology } from './topologyAppSet'
 import { getOCPFluxAppTopology } from './topologyOCPFluxApp'
 import type {
@@ -18,7 +17,6 @@ import type {
   DiagramElements,
   GetDiagramElementsResult,
   ClusterGroupingState,
-  HelmReleasesState,
   ResourceStatuses,
   Translator,
   ArgoApplicationTopologyData,
@@ -35,7 +33,6 @@ import { analyzeTopology } from '../analysis/analyzeTopology'
  * @param application - The application model containing app details and type flags
  * @param managedClusters - Array of managed clusters available in the system
  * @param localHubName - Name of the local hub cluster
- * @param relatedResources - Related resources for subscription-based apps
  * @param argoData - Argo-specific data including topology and cluster info
  * @returns Promise resolving to topology structure or undefined
  */
@@ -44,7 +41,6 @@ export const getTopology = async (
   application: ApplicationModel | null,
   managedClusters: ManagedCluster[],
   localHubName: string,
-  relatedResources: Record<string, any>,
   argoData: ArgoData,
   services: Service[]
 ): Promise<Topology | ExtendedTopology | undefined> => {
@@ -68,14 +64,6 @@ export const getTopology = async (
       topology = await getOCPFluxAppTopology(
         toolbarControl,
         application as unknown as OCPFluxApplicationModel,
-        localHubName
-      )
-    } else {
-      // Generate topology for subscription-based applications
-      topology = getSubscriptionTopology(
-        application as unknown as Parameters<typeof getSubscriptionTopology>[0],
-        managedClusters,
-        relatedResources,
         localHubName
       )
     }
@@ -108,10 +96,6 @@ export const buildDiagramElements = (
   // Extract and transform topology elements from raw API data
   const { links, nodes } = getTopologyElements(topology)
 
-  // Initialize channel information for subscription-based applications
-  let activeChannelInfo: string | null = null
-  let channelsList: string[] = []
-
   // Resource map for linking search results to topology nodes
   const allResourcesMap: TopologyResourceMap = {}
 
@@ -119,48 +103,16 @@ export const buildDiagramElements = (
   const isClusterGrouped: ClusterGroupingState = {
     value: false,
   }
-  const hasHelmReleases: HelmReleasesState = {
-    value: false,
-  }
-
-  // Process each node to build resource mappings and extract channel information
+  // Process each node to build resource mappings.
   nodes.forEach((node) => {
-    const { id, type } = node
-
-    // Handle application nodes to extract channel information
-    if (evaluateSingleAnd(type === 'application', id?.startsWith('application'))) {
-      channelsList = (node.specs?.channels ?? []) as string[]
-
-      // Filter out the special "all channels" entry and set default active channel
-      const channelListNoAllChannels = channelsList.filter((chn) => chn !== '__ALL__/__ALL__//__ALL__/__ALL__')
-      const defaultActiveChannel = channelListNoAllChannels.length > 0 ? channelListNoAllChannels[0] : null
-
-      activeChannelInfo = (node.specs?.activeChannel ?? null) as string | null
-      if (!activeChannelInfo) {
-        // Set default active channel if none specified
-        activeChannelInfo = defaultActiveChannel
-        if (node.specs) {
-          node.specs.activeChannel = defaultActiveChannel
-        }
-      }
-
-      // Validate that active channel exists in the channel list
-      if (evaluateSingleAnd(activeChannelInfo, channelsList.indexOf(activeChannelInfo as string) === -1)) {
-        if (node.specs) {
-          node.specs.activeChannel = defaultActiveChannel
-        }
-        activeChannelInfo = defaultActiveChannel
-      }
-    }
-
     // Build resource map for status processing
-    processNodeData(node, allResourcesMap, isClusterGrouped, hasHelmReleases, topology)
+    processNodeData(node, allResourcesMap, isClusterGrouped, topology)
   })
 
   // Apply resource status information if available
   if (resourceStatuses) {
     // Merge search results into topology nodes
-    addDiagramDetails(resourceStatuses, allResourcesMap, isClusterGrouped.value, hasHelmReleases, topology)
+    addDiagramDetails(resourceStatuses, allResourcesMap, topology)
 
     // Compute status icons for each node based on resource health
     nodes.forEach((node) => {
@@ -169,8 +121,6 @@ export const buildDiagramElements = (
   }
 
   return {
-    activeChannel: activeChannelInfo,
-    channels: channelsList,
     links: links,
     nodes: nodes,
   }
@@ -199,14 +149,12 @@ export const getDiagramElements = (
  * @param node - Topology node to process
  * @param topoResourceMap - Resource map to populate with node references
  * @param isClusterGrouped - State tracker for cluster grouping detection
- * @param hasHelmReleases - State tracker for Helm release detection
  * @param topology - Full topology context for cluster name resolution
  */
 export const processNodeData = (
   node: TopologyNode,
   topoResourceMap: TopologyResourceMap,
   isClusterGrouped: ClusterGroupingState,
-  hasHelmReleases: HelmReleasesState,
   topology: Topology
 ): void => {
   const { name, namespace, type } = node
@@ -221,55 +169,26 @@ export const processNodeData = (
     return // ignore these types
   }
 
-  // Extract channel information for key generation, handling missing or malformed raw/spec
-  const raw = node.specs?.raw as any
-  const channel = raw && raw.spec && typeof raw.spec.channel === 'string' ? raw.spec.channel : ''
-  const keyName = !isDeployableResource(node) && channel.length > 0 ? `${channel}-${name}` : name
-
   // Resolve cluster name for this node
   const clusterName = getClusterName(node.id, node, undefined, topology?.hubClusterName as string)
 
-  if (type === 'subscription') {
-    // Subscriptions use name-only keys (no cluster grouping)
-    topoResourceMap[name] = node
-
-    // Check for Helm chart annotations to detect Helm releases
-    const annotations = node.specs?.raw && (node.specs.raw as any).metadata?.annotations
-    const topoAnnotation = annotations?.['apps.open-cluster-management.io/topo']
-    if (typeof topoAnnotation === 'string' && topoAnnotation.indexOf('helmchart/') > -1) {
-      hasHelmReleases.value = true
-    }
+  // Resource nodes use cluster-specific keys.
+  const resources = node.specs?.resources
+  if (resources) {
+    // Nodes representing multiple resources use type-cluster key
+    topoResourceMap[`${type}-${clusterName}`] = node
   } else {
-    // Other resource types use cluster-specific keys
-    const resources = node.specs?.resources
-    if (resources) {
-      // Nodes representing multiple resources use type-cluster key
-      topoResourceMap[`${type}-${clusterName}`] = node
-    } else {
-      // Individual resources use type-name-cluster key
-      topoResourceMap[`${type}-${namespace}-${keyName}-${clusterName}`] = node
-    }
+    // Individual resources use type-name-cluster key
+    topoResourceMap[`${type}-${namespace}-${name}-${clusterName}`] = node
+  }
 
-    // Detect cluster grouping (comma-separated cluster names)
-    if (clusterName.indexOf(', ') > -1) {
-      isClusterGrouped.value = true
-    }
+  // Detect cluster grouping (comma-separated cluster names)
+  if (clusterName.indexOf(', ') > -1) {
+    isClusterGrouped.value = true
   }
 
   // Store cluster information for route generation and node matching
   node['clusters'] = topology.nodes.find((n) => n.id === `member--clusters--${clusterName}`)
-}
-
-/**
- * Simple logical AND helper function.
- * Evaluates two operands and returns true only if both are truthy.
- *
- * @param operand1 - First operand to evaluate
- * @param operand2 - Second operand to evaluate
- * @returns Boolean result of logical AND operation
- */
-export const evaluateSingleAnd = (operand1: any, operand2: any): boolean => {
-  return operand1 && operand2
 }
 
 /**

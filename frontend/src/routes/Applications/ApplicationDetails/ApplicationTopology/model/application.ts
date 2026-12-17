@@ -2,27 +2,22 @@
 
 import { fetchAggregate, SupportedAggregate } from '../../../../../lib/useAggregates'
 import {
-  Application,
   ApplicationSetApiVersion,
   ApplicationSetKind,
   ArgoApplicationApiVersion,
   ArgoApplicationKind,
   IAppSetData,
   IResource,
-  PlacementDecision,
-  Subscription,
 } from '../../../../../resources'
 import { getResource } from '../../../../../resources/utils'
 import { fleetResourceRequest } from '../../../../../resources/utils/fleet-resource-request'
-import type { ApplicationModel, ManagedCluster, SharedStates } from '../types'
+import type { ApplicationModel, ManagedCluster } from '../types'
 import { safeSet } from '../utils'
-import { getSubscriptionAnnotations, isLocalSubscription } from '../../../helpers/subscriptions'
-import { addSubscriptionChannels } from './applicationSubscription'
 import { getArgoDestinationCluster } from './topologyArgo'
 import { Service } from '../../../../../resources'
 
 /**
- * Resolve an application model for ACM, Argo, ApplicationSet, OCP, or Flux app kinds.
+ * Resolve an application model for Argo, ApplicationSet, OCP, or Flux app kinds.
  * The function inspects the requested apiVersion and returns a normalized ApplicationModel
  * used by Application Topology views.
  */
@@ -30,23 +25,20 @@ export const getApplication = async (
   namespace: string,
   name: string,
   backendUrl: string,
-  selectedChannel: string | undefined,
-  sharedStates: SharedStates,
   cluster?: string,
   apiversion?: string,
   clusters?: ManagedCluster[],
   hubClusterName: string = 'local-cluster'
 ): Promise<ApplicationModel | undefined> => {
   // get application
-  const apiVersion = apiversion || 'application.app.k8s.io' // defaults to ACM app
+  const apiVersion = apiversion || ''
   const isAppSet = apiVersion === 'applicationset.argoproj.io'
   const isArgoApp = apiVersion.indexOf('argoproj.io') > -1 && !isAppSet
   const isOCPApp = apiVersion === 'ocp'
   const isFluxApp = apiVersion === 'flux'
-  const { applications } = sharedStates
-  let app: Application | undefined
+  let app: IResource | undefined
 
-  let model: ApplicationModel = {
+  const model: ApplicationModel = {
     name,
     namespace,
     app,
@@ -54,24 +46,6 @@ export const getApplication = async (
     isAppSet,
     isOCPApp,
     isFluxApp,
-  }
-
-  ///////////////////////////////////////////
-  //////// SUBSCRIPTION /////////////////////
-  ///////////////////////////////////////////
-  // application is in shared state
-  if (apiVersion === 'application.app.k8s.io') {
-    app = applications.find((a: Application) => {
-      return a?.metadata?.name === name && a?.metadata?.namespace === namespace
-    })
-    if (app) {
-      ;(model as any).clusterList = getSubscriptionClusters(
-        app,
-        sharedStates.subscriptions ?? [],
-        sharedStates.placementDecisions ?? []
-      )
-      model = await addSubscriptionChannels(model as any, app, selectedChannel, sharedStates)
-    }
   }
 
   ///////////////////////////////////////////
@@ -88,7 +62,7 @@ export const getApplication = async (
         name,
         namespace,
       },
-    } as unknown as Application
+    } as unknown as IResource
     // this stuff is from backend using polling (appsets too big)
     const appSetData: IAppSetData = await fetchAggregate(SupportedAggregate.appSetData, backendUrl, app)
     const appSetClusters = (appSetData?.clusterList ?? []).flatMap((clusterName: string) => {
@@ -109,7 +83,7 @@ export const getApplication = async (
       ...appSetData,
       appSetClusters,
     })
-    app = appSetData.appset as Application
+    app = appSetData.appset as IResource
   }
 
   ///////////////////////////////////////////
@@ -131,7 +105,7 @@ export const getApplication = async (
           name,
           namespace,
         },
-      }).promise) as Application
+      }).promise) as IResource
     }
     ;(model as any).clusterList = [getArgoCluster(app as any, clusters ?? [], hubClusterName)]
   }
@@ -150,7 +124,7 @@ export const getApplication = async (
         namespace,
       },
       cluster: clusterInfo,
-    } as unknown as Application
+    } as IResource
   }
   ///////////////////////////////////////////
   //////// FLUX APP //////////////////////////
@@ -166,7 +140,11 @@ export const getApplication = async (
         namespace,
       },
       cluster: clusterInfo,
-    } as unknown as Application
+    } as IResource
+  }
+
+  if (!app) {
+    return undefined
   }
 
   ;(model as any).app = app
@@ -224,37 +202,6 @@ const getRemoteArgoApp = async (
   if (response) {
     return response
   }
-}
-
-function getSubscriptionClusters(
-  resource: Application,
-  subscriptions: IResource[],
-  placementDecisions: IResource[]
-): string[] {
-  const clusterSet = new Set<string>()
-  const subAnnotationArray = getSubscriptionAnnotations(resource)
-  for (const sa of subAnnotationArray) {
-    if (isLocalSubscription(sa, subAnnotationArray)) {
-      continue
-    }
-    const subDetails = sa.split('/')
-    subscriptions.forEach((sub) => {
-      if (sub.metadata?.name === subDetails[1] && sub.metadata?.namespace === subDetails[0]) {
-        const placementRef = (sub as Subscription).spec?.placement?.placementRef
-        const placement = placementDecisions.find(
-          (placementDecision) =>
-            placementDecision.metadata?.labels?.['cluster.open-cluster-management.io/placement'] === placementRef?.name
-        )
-        const decisions = (placement as PlacementDecision)?.status?.decisions
-        if (decisions) {
-          decisions.forEach((cluster: { clusterName: string }) => {
-            clusterSet.add(cluster.clusterName)
-          })
-        }
-      }
-    })
-  }
-  return Array.from(clusterSet)
 }
 
 function getArgoCluster(

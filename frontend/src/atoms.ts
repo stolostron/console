@@ -19,7 +19,6 @@ import { atom, useAtomValue } from 'jotai'
 import type { ClaimMappings } from './resources/authentication'
 import {
   AnsibleJob,
-  Application,
   CertificateSigningRequest,
   Channel,
   ClusterClaim,
@@ -57,7 +56,6 @@ import {
   SubmarinerConfig,
   Subscription,
   SubscriptionOperator,
-  SubscriptionReport,
 } from './resources'
 import type { AnsibleWorkflow, ClusterExtension } from './resources'
 
@@ -79,7 +77,6 @@ export const agentServiceConfigsState = AtomArray<AgentServiceConfigK8sResource>
 export const agentsState = AtomArray<AgentK8sResource>()
 export const ansibleJobState = AtomArray<AnsibleJob>()
 export const ansibleWorkflowState = AtomArray<AnsibleWorkflow>()
-export const applicationsState = AtomArray<Application>()
 export const argoCDsState = AtomArray<IResource>()
 export const bareMetalHostsState = AtomArray<BareMetalHostK8sResource>()
 export const certificateSigningRequestsState = AtomArray<CertificateSigningRequest>()
@@ -123,7 +120,6 @@ export const storageClassState = AtomArray<StorageClassK8sResource>()
 export const submarinerConfigsState = AtomArray<SubmarinerConfig>()
 export const subscriptionOperatorsState = AtomArray<SubscriptionOperator>()
 export const clusterExtensionsState = AtomArray<ClusterExtension>()
-export const subscriptionReportsState = AtomArray<SubscriptionReport>()
 export const subscriptionsState = AtomArray<Subscription>()
 export const vmClusterRolesState = AtomArray<ClusterRole>()
 

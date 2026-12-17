@@ -279,7 +279,6 @@ const result2: OCPFluxTopologyResult = {
         clustersNames: ['local-cluster'],
         resourceCount: 1,
         sortedClusterNames: ['local-cluster'],
-        subscription: undefined,
         targetNamespaces: undefined,
         title: '',
       },

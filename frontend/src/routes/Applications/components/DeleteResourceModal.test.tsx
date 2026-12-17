@@ -2,13 +2,7 @@
 
 import { render, screen, waitFor } from '@testing-library/react'
 import i18n from 'i18next'
-import {
-  ApplicationApiVersion,
-  ApplicationKind,
-  ApplicationSetApiVersion,
-  ApplicationSetKind,
-  IResource,
-} from '../../../resources'
+import { ApplicationSetApiVersion, ApplicationSetKind, IResource } from '../../../resources'
 import { MemoryRouter } from 'react-router'
 import { DeleteResourceModal, IDeleteResourceModalProps } from './DeleteResourceModal'
 import { nockIgnoreApiPaths } from '../../../lib/nock-util'
@@ -32,16 +26,14 @@ function renderModal(overrides: Partial<IDeleteResourceModalProps> = {}) {
     open: true,
     canRemove: true,
     resource: {
-      apiVersion: ApplicationApiVersion,
-      kind: ApplicationKind,
+      apiVersion: ApplicationSetApiVersion,
+      kind: ApplicationSetKind,
       metadata: { name: 'test-app', namespace: 'test-ns' },
     },
     loading: false,
-    selected: [],
-    shared: [],
     appSetPlacement: '',
     appSetsSharingPlacement: [],
-    appKind: ApplicationKind,
+    appKind: ApplicationSetKind,
     appSetApps: [],
     deleted: jest.fn(),
     close: jest.fn(),
@@ -72,140 +64,6 @@ describe('DeleteResourceModal', () => {
       </MemoryRouter>
     )
     expect(screen.queryByText(/permanently delete/i)).not.toBeInTheDocument()
-  })
-
-  it('should render delete ACM app no related resources', async () => {
-    mockDeleteApplication.mockReturnValue({ promise: Promise.resolve([]) })
-    const { props } = renderModal()
-
-    await waitForText('Permanently delete Application test-app?')
-    await clickByRole('button', { name: /delete/i })
-    await waitFor(() => expect(props.close).toHaveBeenCalled())
-  })
-
-  it('should render delete ACM app with some related resources', async () => {
-    const resource: IResource = {
-      apiVersion: ApplicationApiVersion,
-      kind: ApplicationKind,
-      metadata: { name: 'acmapp2', namespace: 'acmapp2-ns' },
-    }
-
-    const selected: any[] = [
-      {
-        apiVersion: 'cluster.open-cluster-management.io/v1beta1',
-        id: 'subscriptions-feng-feng-mortgagers-subscription',
-        kind: 'Subscription',
-        label: 'feng-mortgagers-subscription [Subscription]',
-        name: 'feng-mortgagers-subscription',
-        namespace: 'feng',
-        subChildResources: [],
-      },
-      {
-        apiVersion: 'cluster.open-cluster-management.io/v1beta1',
-        id: 'rules-feng-mortgagers-placement',
-        kind: 'Placement',
-        label: 'mortgagers-placement [Placement]',
-        name: 'mortgagers-placement',
-        namespace: 'feng',
-      },
-    ]
-
-    const { props } = renderModal({ resource, selected, appKind: resource.kind })
-
-    await waitForText('Permanently delete Application acmapp2?')
-    await clickByRole('checkbox', undefined, 0)
-    expect(screen.getAllByRole('checkbox')[0]).toBeChecked()
-    await waitForText('feng-mortgagers-subscription [Subscription]')
-    await waitForText('mortgagers-placement [Placement]')
-    await clickByRole('button', { name: /cancel/i })
-    expect(props.close).toHaveBeenCalled()
-  })
-
-  it('should render delete ACM app with shared resources', () => {
-    const resource: IResource = {
-      apiVersion: ApplicationApiVersion,
-      kind: ApplicationKind,
-      metadata: { name: 'acmapp3', namespace: 'acmapp3-ns' },
-    }
-
-    const selected: any[] = [
-      {
-        apiVersion: 'cluster.open-cluster-management.io/v1beta1',
-        id: 'subscriptions-feng-feng-mortgagers-subscription',
-        kind: 'Subscription',
-        label: 'feng-mortgagers-subscription [Subscription]',
-        name: 'feng-mortgagers-subscription',
-        namespace: 'feng',
-        subChildResources: [],
-      },
-      {
-        apiVersion: 'cluster.open-cluster-management.io/v1beta1',
-        id: 'rules-feng-mortgagers-placement',
-        kind: 'Placement',
-        label: 'mortgagers-placement [Placement]',
-        name: 'mortgagers-placement',
-        namespace: 'feng',
-      },
-    ]
-
-    const shared: any[] = [
-      {
-        id: 'rules-feng-mortgagers-placement-2',
-        label: 'mortgagers-placement-2 [Placement]',
-        siblingSubs: ['feng-temp-app-subscription'],
-      },
-    ]
-
-    renderModal({ resource, selected, shared, appKind: resource.kind })
-
-    expect(
-      screen.getByText('This application uses the following shared resources, which are not removable:')
-    ).toBeTruthy()
-    expect(screen.getByText('mortgagers-placement-2 [Placement]')).toBeTruthy()
-    expect(screen.getByText('Shared with:')).toBeTruthy()
-    expect(screen.getByText('feng-temp-app-subscription')).toBeTruthy()
-  })
-
-  it('should render delete ACM app with sub child resources', () => {
-    const resource: IResource = {
-      apiVersion: ApplicationApiVersion,
-      kind: ApplicationKind,
-      metadata: { name: 'acmapp4', namespace: 'acmapp4-ns' },
-    }
-
-    const selected: any[] = [
-      {
-        apiVersion: 'cluster.open-cluster-management.io/v1beta1',
-        id: 'subscriptions-feng-feng-mortgagers-subscription',
-        kind: 'Subscription',
-        label: 'feng-mortgagers-subscription [Subscription]',
-        name: 'feng-mortgagers-subscription',
-        namespace: 'feng',
-        subChildResources: [
-          'demo-etherpad [Application]',
-          'demo-saude-digital-streams [Application]',
-          'demo-saude-digital-streams [Subscription]',
-          'demo-etherpad [Subscription]',
-        ],
-      },
-      {
-        apiVersion: 'cluster.open-cluster-management.io/v1beta1',
-        id: 'rules-feng-mortgagers-placement',
-        kind: 'Placement',
-        label: 'mortgagers-placement [Placement]',
-        name: 'mortgagers-placement',
-        namespace: 'feng',
-      },
-    ]
-
-    renderModal({ resource, selected, appKind: resource.kind })
-
-    expect(screen.getByText('This subscription deploys the following resources, which will be removed:')).toBeTruthy()
-    expect(
-      screen.getByText(
-        'demo-etherpad [Application], demo-saude-digital-streams [Application], demo-saude-digital-streams [Subscription], demo-etherpad [Subscription]'
-      )
-    ).toBeTruthy()
   })
 
   it('should render delete appset without placement', async () => {
@@ -320,8 +178,8 @@ describe('DeleteResourceModal', () => {
   })
 
   it('should render warnings alert when warnings prop is provided', () => {
-    renderModal({ warnings: 'This app is managed by a subscription' })
-    expect(screen.getByText('This app is managed by a subscription')).toBeInTheDocument()
+    renderModal({ warnings: 'This application set is managed externally' })
+    expect(screen.getByText('This application set is managed externally')).toBeInTheDocument()
   })
 
   it('should clear error when cancel is clicked after a failed delete', async () => {

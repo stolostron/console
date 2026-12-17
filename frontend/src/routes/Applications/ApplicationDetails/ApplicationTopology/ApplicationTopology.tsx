@@ -60,7 +60,6 @@ export function ApplicationTopologyPageContent() {
       topology: undefined,
       statuses: undefined,
     },
-    channelControl,
     toolbarControl,
   } = useApplicationDetailsContext()
   const { t } = useTranslation()
@@ -394,7 +393,6 @@ export function ApplicationTopologyPageContent() {
         canUpdateStatuses={canUpdateStatuses}
         argoAppDetailsContainerControl={argoAppDetailsContainerControl}
         clusterDetailsContainerControl={clusterDetailsContainerControl}
-        channelControl={channelControl}
         toolbarControl={toolbarControl}
         nodeDetailsProvider={nodeDetailsProvider}
         setDrawerContent={setDrawerContent}

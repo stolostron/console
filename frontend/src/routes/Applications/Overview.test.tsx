@@ -6,13 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { Profiler, type ProfilerOnRenderCallback } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
-import {
-  argoCDsState,
-  gitOpsClustersState,
-  managedClustersState,
-  placementDecisionsState,
-  subscriptionsState,
-} from '../../atoms'
+import { argoCDsState, gitOpsClustersState, managedClustersState, placementDecisionsState } from '../../atoms'
 import {
   nockAggegateRequest,
   nockIgnoreApiPaths,
@@ -25,7 +19,6 @@ import {
 import { defaultPlugin, PluginContext } from '../../lib/PluginContext'
 import { getCSVDownloadLink, getCSVExportSpies, waitForText, clickElement, waitTimeout } from '~/lib/test-util'
 import {
-  ApplicationKind,
   IResource,
   ApplicationSetKind,
   GitOpsCluster,
@@ -50,7 +43,6 @@ import {
   mockSearchQueryOCPApplicationsFilteredCount,
   mockSearchResponseOCPApplications,
   mockSearchResponseOCPApplicationsCount,
-  mockSubscriptions,
 } from './Application.sharedmocks'
 import Overview from './Overview'
 import { useIsAnyNamespaceAuthorized } from '../../lib/rbac-util'
@@ -160,7 +152,6 @@ describe('Applications Page', () => {
     render(
       <StateProvider
         initializeStore={(store) => {
-          store.set(subscriptionsState, mockSubscriptions)
           store.set(placementDecisionsState, mockPlacementsDecisions)
           store.set(managedClustersState, mockClusters)
           store.set(gitOpsClustersState, [mockGitOpsCluster])
@@ -236,7 +227,6 @@ describe('Applications Page', () => {
     // Close filter
     await clickElement(screen.getByText('Filter'))
     await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull())
-    expect(screen.queryByText(ApplicationKind)).toBeNull()
     expect(screen.queryByText(ApplicationSetKind)).toBeNull()
     expect(screen.getAllByText('Argo CD')).toBeTruthy()
 
@@ -252,7 +242,6 @@ describe('Applications Page', () => {
     // Close filter
     await clickElement(screen.getByText('Filter'))
     await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull())
-    expect(screen.queryByText(ApplicationKind)).toBeNull()
     expect(screen.queryByText('Discovered')).toBeNull()
     expect(screen.getAllByText('Application set')).toBeTruthy()
 
@@ -271,7 +260,6 @@ describe('Applications Page', () => {
 
     // Close filter
     await clickElement(screen.getByText('Filter'))
-    expect(screen.queryByText(ApplicationKind)).toBeNull()
     expect(screen.queryByText('Discovered')).toBeNull()
 
     // clear openshift filter
@@ -397,7 +385,6 @@ function renderOverviewWithGitOpsClusters(
   const result = render(
     <StateProvider
       initializeStore={(store) => {
-        store.set(subscriptionsState, mockSubscriptions)
         store.set(placementDecisionsState, mockPlacementsDecisions)
         store.set(managedClustersState, mockClusters)
         store.set(gitOpsClustersState, gitOpsClusters)
@@ -714,7 +701,6 @@ describe('Create application dropdown', () => {
     render(
       <StateProvider
         initializeStore={(store) => {
-          store.set(subscriptionsState, mockSubscriptions)
           store.set(placementDecisionsState, mockPlacementsDecisions)
           store.set(managedClustersState, mockClusters)
         }}

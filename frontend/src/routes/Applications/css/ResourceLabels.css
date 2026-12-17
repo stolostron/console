@@ -20,39 +20,39 @@
 .label-with-popover.pf-v6-c-popover .pf-v6-c-popover__content h6 {
   padding: 1rem 1rem 0 1rem;
 }
-.channel-labels {
+.source-labels {
   --gutter: 0.5rem;
   --margin: 1rem;
 }
 /* PatternFly 6 Split and Stack both read the stack gutter variable and apply it as gap. */
-.channel-labels .pf-v6-l-split,
-.channel-labels .pf-v6-l-stack {
+.source-labels .pf-v6-l-split,
+.source-labels .pf-v6-l-stack {
   --pf-v6-l-stack--m-gutter--Gap: var(--gutter);
 }
-.channel-labels .channel-label {
+.source-labels .source-label {
   --pf-v6-l-stack--m-gutter--Gap: 8px;
 }
-.channel-labels .channel-entry {
+.source-labels .source-entry {
   margin: var(--margin);
   padding-right: calc(3rem);
 }
-.channel-labels .channel-entry-link {
+.source-labels .source-entry-link {
   display: block;
   color: #06c;
   fill: #06c;
   word-break: break-all;
 }
-.channel-labels .channel-entry-link svg {
+.source-labels .source-entry-link svg {
   margin-left: 8px;
 }
-.channel-labels .channel-entry-link + .channel-entry-attribute {
+.source-labels .source-entry-link + .source-entry-attribute {
   /* extra padding for first attribute after link */
   padding-top: calc(2 * var(--gutter));
 }
-.channel-labels .channel-entry-attribute-name {
+.source-labels .source-entry-attribute-name {
   font-weight: 600;
 }
-.channel-labels-popover-content {
+.source-labels-popover-content {
   max-height: 360px;
   overflow-y: auto;
 }

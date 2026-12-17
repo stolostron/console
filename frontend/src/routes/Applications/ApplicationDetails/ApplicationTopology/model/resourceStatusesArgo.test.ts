@@ -5565,7 +5565,6 @@ const mockSearchResponse: MockSearchResponse = {
               },
               {
                 _clusterNamespace: 'dyna1203',
-                _hostingSubscription: 'auto-git-multi-delete-ns/auto-git-multi-delete-subscription-1',
                 _uid: 'dyna1203/14aa80bc-0aee-45c4-ad3f-bde53725b25a',
                 apiversion: 'v1',
                 cluster: 'dyna1203',
@@ -5859,7 +5858,6 @@ const mockSearchResponse: MockSearchResponse = {
             items: [
               {
                 _clusterNamespace: 'dyna1203',
-                _hostingSubscription: 'auto-obj-minio-mortgage-ns/auto-obj-minio-mortgage-subscription-1',
                 _uid: 'dyna1203/0db28a48-2a31-4edf-ad12-40eb647d00b0',
                 accessMode: 'readwriteonce',
                 apiversion: 'v1',
@@ -14452,7 +14450,6 @@ describe('getResourceStatuses', () => {
       repoURL: 'https://github.com/fxiang1/app-samples',
       targetRevision: 'HEAD',
     },
-    subscription: null,
     relatedKinds: ['Service', 'Deployment', 'ReplicaSet', 'Pod', 'Route'],
   }
   const application = {
@@ -14860,8 +14857,6 @@ describe('getResourceStatuses', () => {
               },
             },
           },
-          allSubscriptions: [],
-          allChannels: [],
           allClusters: {
             isLocal: true,
             remoteCount: 0,
@@ -14877,7 +14872,6 @@ describe('getResourceStatuses', () => {
         uid: 'member--clusters--',
         specs: {
           title: 'helloworld',
-          subscription: null,
           resourceCount: 1,
           clustersNames: ['local-cluster'],
           clusters: [
@@ -15842,7 +15836,6 @@ describe('getResourceStatuses cluster scoped resources', () => {
       repoURL: 'https://github.com/fxiang1/app-samples',
       targetRevision: 'HEAD',
     },
-    subscription: null,
     relatedKinds: ['Namespace', 'CustomResourceDefinition', 'ConsoleLink', 'ClusterRole', 'ClusterRoleBinding'],
   }
 
@@ -16289,8 +16282,6 @@ describe('getResourceStatuses cluster scoped resources', () => {
               },
             },
           },
-          allSubscriptions: [],
-          allChannels: [],
           allClusters: {
             isLocal: true,
             remoteCount: 0,
@@ -16306,7 +16297,6 @@ describe('getResourceStatuses cluster scoped resources', () => {
         uid: 'member--clusters--',
         specs: {
           title: 'multiresource',
-          subscription: null,
           resourceCount: 1,
           clustersNames: ['local-cluster'],
           clusters: [

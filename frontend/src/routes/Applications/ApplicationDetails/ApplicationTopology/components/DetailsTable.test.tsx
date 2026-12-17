@@ -147,7 +147,7 @@ describe('DetailsTable', () => {
             namespace: 'feng-argo-perf',
             ready: '1',
             resStatus: '1/1',
-            pulse: 'blocked',
+            pulse: 'yellow',
           },
         ],
         'pause-deploy-local-cluster-feng-argo-perf': [

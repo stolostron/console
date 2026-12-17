@@ -16,7 +16,6 @@ jest.mock('../helpers/diagram-helpers', () => ({
   getNodePropery: jest.fn(),
 }))
 jest.mock('../helpers/diagram-helpers-utils', () => ({
-  filterSubscriptionObject: jest.fn(),
   getActiveFilterCodes: jest.fn(),
   getClusterName: jest.fn(),
   getTargetNsForNode: jest.fn(),
@@ -24,7 +23,6 @@ jest.mock('../helpers/diagram-helpers-utils', () => ({
   nodeMustHavePods: jest.fn(),
   showMissingClusterDetails: jest.fn(),
 }))
-jest.mock('../helpers/search-helper', () => ({ isSearchAvailable: jest.fn() }))
 jest.mock('./computeStatuses', () => ({
   apiVersionPath: 'apiVersion',
   argoAppHealthyStatus: 'Healthy',
