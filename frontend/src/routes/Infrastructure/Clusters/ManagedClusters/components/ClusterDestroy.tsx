@@ -2,12 +2,12 @@
 import { LogsDownloadButton, AgentClusterInstallK8sResource } from '@openshift-assisted/ui-lib/cim'
 import { Cluster, ClusterStatus } from '../../../../../resources/utils'
 import { AcmButton, AcmPageProcess, Provider } from '../../../../../ui-components'
-import { ExternalLinkAltIcon } from '@patternfly/react-icons'
+
 import { Trans, useTranslation } from '../../../../../lib/acm-i18next'
 import { useNavigate } from 'react-router'
 import { NavigationPath } from '../../../../../NavigationPath'
 import { AddCluster } from './AddCluster'
-import { launchLogs } from './HiveNotification'
+import { HiveViewLogsLink } from './HiveViewLogsLink'
 import { ButtonVariant } from '@patternfly/react-core'
 import { useSharedAtoms, useSharedValue } from '../../../../../shared-atoms'
 
@@ -95,14 +95,7 @@ export function ClusterDestroy({
         <>
           {cluster?.status === ClusterStatus.destroying &&
             (!isHybrid ? (
-              <AcmButton
-                variant="link"
-                icon={<ExternalLinkAltIcon />}
-                iconPosition="right"
-                onClick={() => launchLogs(cluster, configMaps)}
-              >
-                {t('view.logs')}
-              </AcmButton>
+              <HiveViewLogsLink cluster={cluster} configMaps={configMaps} />
             ) : (
               agentClusterInstall?.status?.debugInfo?.logsURL && (
                 <LogsDownloadButton

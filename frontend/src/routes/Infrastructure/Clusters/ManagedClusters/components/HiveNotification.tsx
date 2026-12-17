@@ -1,21 +1,15 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import { css } from '@emotion/css'
-import {
-  ClusterDeploymentKind,
-  ClusterPoolKind,
-  ClusterProvision,
-  ConfigMap,
-  getHivePod,
-} from '../../../../../resources'
+import { ClusterDeploymentKind, ClusterPoolKind, ClusterProvision, ConfigMap } from '../../../../../resources'
 import { Cluster, ClusterStatus, getLatest, getProvisionNotification } from '../../../../../resources/utils'
-import { AcmAlert, AcmButton, Provider } from '../../../../../ui-components'
-import { AlertVariant, ButtonVariant } from '@patternfly/react-core'
-import { ExternalLinkAltIcon } from '@patternfly/react-icons'
+import { AcmAlert, Provider } from '../../../../../ui-components'
+import { AlertVariant } from '@patternfly/react-core'
 import { Fragment } from 'react'
 import { useTranslation } from '../../../../../lib/acm-i18next'
 import { useClusterDetailsContext } from '../ClusterDetails/ClusterDetails'
 import { useSharedAtoms, useSharedValue } from '../../../../../shared-atoms'
+import { HiveViewLogsLink } from './HiveViewLogsLink'
 
 const logsButton = css({
   padding: 0,
@@ -79,37 +73,15 @@ export function HiveNotification() {
         title={
           <Fragment>
             {getProvisionNotification(cluster?.status, t)}
-            <AcmButton
-              onClick={() => launchLogs(cluster, configMaps)}
-              variant={ButtonVariant.link}
-              role="link"
-              id="view-logs"
-              className={logsButton}
-              icon={<ExternalLinkAltIcon />}
-              iconPosition="right"
-            >
-              {t('view.logs')}
-            </AcmButton>
+            <span className={logsButton} id="view-logs">
+              <HiveViewLogsLink cluster={cluster} configMaps={configMaps} />
+            </span>
           </Fragment>
         }
         message={formatHiveLogText(clusterProvisionStatus)}
       />
     </div>
   )
-}
-
-export function launchLogs(cluster: Cluster, configMaps: ConfigMap[]) {
-  const openShiftConsoleConfig = configMaps.find((configmap) => configmap.metadata.name === 'console-public')
-  const openShiftConsoleUrl = openShiftConsoleConfig?.data?.consoleURL
-  if (cluster && cluster.name && cluster.namespace && openShiftConsoleUrl) {
-    const response = getHivePod(cluster.namespace, cluster.name, cluster.status)
-    void response.then((job) => {
-      const podName = job?.metadata.name || ''
-      if (podName) {
-        window.open(`${openShiftConsoleUrl}/k8s/ns/${cluster.namespace}/pods/${podName}/logs`)
-      }
-    })
-  }
 }
 
 export function launchToYaml(cluster: Cluster, configMaps: ConfigMap[]) {

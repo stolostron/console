@@ -7,7 +7,8 @@ import { Trans, useTranslation } from '../../../../../lib/acm-i18next'
 import { Link, generatePath, useLocation } from 'react-router'
 import { getClusterNavPath, NavigationPath } from '../../../../../NavigationPath'
 import { ClusterStatusMessageAlert } from './ClusterStatusMessageAlert'
-import { launchLogs, launchToYaml } from './HiveNotification'
+import { launchToYaml } from './HiveNotification'
+import { HiveViewLogsLink } from './HiveViewLogsLink'
 import { ButtonVariant, Button } from '@patternfly/react-core'
 import { useAgentClusterInstall } from '../CreateCluster/components/assisted-installer/utils'
 import { useSharedAtoms, useSharedValue } from '../../../../../shared-atoms'
@@ -170,19 +171,7 @@ export function StatusField(props: { cluster: Cluster }) {
           </AcmButton>
         )
       } else {
-        Action = () => (
-          <AcmButton
-            style={{ padding: 0, fontSize: 'inherit' }}
-            key={props.cluster.name}
-            onClick={() => launchLogs(props.cluster, configMaps)}
-            variant="link"
-            role="link"
-            icon={<ExternalLinkAltIcon />}
-            iconPosition="right"
-          >
-            {t('view.logs')}
-          </AcmButton>
-        )
+        Action = () => <HiveViewLogsLink cluster={props.cluster} configMaps={configMaps} />
       }
 
       break

@@ -1,21 +1,16 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
-import {
-  ClusterProvision,
-  ClusterProvisionApiVersion,
-  ClusterProvisionKind,
-  PodApiVersion,
-  PodKind,
-} from '../../../../../resources'
+import { ClusterProvision, ClusterProvisionApiVersion, ClusterProvisionKind } from '../../../../../resources'
 import { Cluster, ClusterStatus } from '../../../../../resources/utils'
-import { render, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { StateProvider } from '~/lib/state-provider'
 import { clusterProvisionsState, configMapsState } from '../../../../../atoms'
-import { nockIgnoreApiPaths, nockNamespacedList } from '../../../../../lib/nock-util'
+import { nockIgnoreApiPaths } from '../../../../../lib/nock-util'
 import { mockOpenShiftConsoleConfigMap } from '../../../../../lib/test-metadata'
-import { clickByTestId, waitForNock, waitForNotTestId, waitForTestId, waitForText } from '../../../../../lib/test-util'
+import { waitForNotTestId, waitForTestId, waitForText } from '../../../../../lib/test-util'
 import { ClusterDetailsContext } from '../ClusterDetails/ClusterDetails'
 import { HiveNotification, launchToYaml } from './HiveNotification'
+import { PluginContext } from '../../../../../lib/PluginContext'
 import { Provider } from '../../../../../ui-components'
 import { MemoryRouter, Routes, Route, Outlet } from 'react-router'
 
@@ -113,74 +108,63 @@ const mockPodList = {
 
 describe('HiveNotification', () => {
   beforeEach(() => nockIgnoreApiPaths())
-  window.open = jest.fn()
-  const Component = () => {
+
+  function ComponentWithWatch(watchReturn: [unknown, boolean, unknown]) {
+    const mockUseK8sWatchResource = jest.fn().mockReturnValue(watchReturn)
+    const pluginValue = {
+      ocpApi: { useK8sWatchResource: mockUseK8sWatchResource, Timestamp: () => null },
+      acmExtensions: {},
+      dataContext: {},
+    }
     const context: Partial<ClusterDetailsContext> = { cluster: mockCluster }
     return (
-      <StateProvider
-        initializeStore={(store) => {
-          store.set(configMapsState, [mockOpenShiftConsoleConfigMap])
-          store.set(clusterProvisionsState, [mockClusterProvision])
-        }}
-      >
-        <MemoryRouter>
-          <Routes>
-            <Route element={<Outlet context={context} />}>
-              <Route path="*" element={<HiveNotification />} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </StateProvider>
+      <PluginContext.Provider value={pluginValue as any}>
+        <StateProvider
+          initializeStore={(store) => {
+            store.set(configMapsState, [mockOpenShiftConsoleConfigMap])
+            store.set(clusterProvisionsState, [mockClusterProvision])
+          }}
+        >
+          <MemoryRouter>
+            <Routes>
+              <Route element={<Outlet context={context} />}>
+                <Route path="*" element={<HiveNotification />} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </StateProvider>
+      </PluginContext.Provider>
     )
   }
+
   test('renders null for exempt cluster status', async () => {
-    render(<Component />)
+    render(ComponentWithWatch([[], true, undefined]))
     await waitForNotTestId('View logs')
   })
-  test('renders the danger notification for failed provision status', async () => {
+
+  test('renders the danger notification for failed provision status with View logs link', async () => {
     mockCluster.status = ClusterStatus.provisionfailed
-    const podScope = nockNamespacedList(
-      {
-        apiVersion: PodApiVersion,
-        kind: PodKind,
-        metadata: { namespace: 'test-cluster' },
-      },
-      mockPodList,
-      ['hive.openshift.io/cluster-deployment-name=test-cluster']
-    )
-    render(<Component />)
+    render(ComponentWithWatch([[mockPodList.items[0]], true, undefined]))
     await waitForTestId('hive-notification-provisionfailed')
     await waitForText('Cluster creation failed:')
     await waitForText('Invalid GCP project ID')
-    await clickByTestId('view-logs')
-    await waitForNock(podScope)
-    await waitFor(() =>
-      expect(window.open).toHaveBeenCalledWith(
-        `${mockOpenShiftConsoleConfigMap.data!.consoleURL}/k8s/ns/test-cluster/pods/test-cluster-pod/logs`
-      )
+    const link = screen.getByTestId('view-logs').querySelector('a')
+    expect(link).toHaveAttribute(
+      'href',
+      `${mockOpenShiftConsoleConfigMap.data!.consoleURL}/k8s/ns/test-cluster/pods/test-cluster-pod/logs`
     )
+    expect(link).toHaveAttribute('target', '_blank')
   })
 
-  test('renders the info notification variant for destroying status', async () => {
+  test('renders the info notification variant for destroying status with View logs link', async () => {
     mockCluster.status = ClusterStatus.destroying
-    const podScope = nockNamespacedList(
-      {
-        apiVersion: PodApiVersion,
-        kind: PodKind,
-        metadata: { namespace: 'test-cluster' },
-      },
-      mockPodList,
-      ['hive.openshift.io/cluster-deployment-name=test-cluster', 'job-name=test-cluster-uninstall']
-    )
-    render(<Component />)
+    render(ComponentWithWatch([[mockPodList.items[0]], true, undefined]))
     await waitForTestId('hive-notification-destroying')
     await waitForText('Cluster creation is in progress:')
-    await clickByTestId('view-logs')
-    await waitForNock(podScope)
-    await waitFor(() =>
-      expect(window.open).toHaveBeenCalledWith(
-        `${mockOpenShiftConsoleConfigMap.data!.consoleURL}/k8s/ns/test-cluster/pods/test-cluster-pod/logs`
-      )
+    const link = screen.getByTestId('view-logs').querySelector('a')
+    expect(link).toHaveAttribute(
+      'href',
+      `${mockOpenShiftConsoleConfigMap.data!.consoleURL}/k8s/ns/test-cluster/pods/test-cluster-pod/logs`
     )
   })
 

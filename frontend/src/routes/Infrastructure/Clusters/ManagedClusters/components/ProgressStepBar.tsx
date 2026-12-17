@@ -7,7 +7,7 @@ import { Card, CardBody } from '@patternfly/react-core'
 import { useTranslation } from '../../../../../lib/acm-i18next'
 import { DOC_LINKS } from '../../../../../lib/doc-util'
 import { useClusterDetailsContext } from '../ClusterDetails/ClusterDetails'
-import { launchLogs } from './HiveNotification'
+import { useHiveLogsUrl } from './HiveViewLogsLink'
 import { useSharedAtoms, useSharedValue } from '../../../../../shared-atoms'
 import { launchToOCP } from '../../../../../lib/ocp-utils'
 
@@ -19,6 +19,7 @@ export function ProgressStepBar() {
   const ansibleJobs = useSharedValue(ansibleJobState)
   const ansibleWorkflows = useSharedValue(ansibleWorkflowState)
   const configMaps = useSharedValue(configMapsState)
+  const hiveLogsUrl = useHiveLogsUrl(cluster, configMaps)
   const latestJobs = cluster.namespace
     ? getLatestAnsibleHook(ansibleJobs, ansibleWorkflows, cluster.namespace)
     : { prehook: undefined, posthook: undefined }
@@ -149,14 +150,14 @@ export function ProgressStepBar() {
         ...(provisionStatus.includes(cluster.status) && {
           link: {
             linkName: t('status.link.logs'),
-            linkCallback: () => {
-              if (cluster?.isHypershift) {
-                const url = `k8s/ns/${cluster.hypershift?.hostingNamespace}-${cluster.name}/pods`
-                launchToOCP(url)
-              } else {
-                launchLogs(cluster, configMaps)
-              }
-            },
+            ...(cluster?.isHypershift
+              ? {
+                  linkCallback: () => {
+                    const url = `k8s/ns/${cluster.hypershift?.hostingNamespace}-${cluster.name}/pods`
+                    launchToOCP(url)
+                  },
+                }
+              : { linkUrl: hiveLogsUrl }),
           },
         }),
       },
