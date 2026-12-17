@@ -2489,6 +2489,7 @@
   "No infrastructure environments yet": "No infrastructure environments yet",
   "No items yet": "No items yet",
   "No labels": "No labels",
+  "No logs available": "No logs available",
   "No matching clusters": "No matching clusters",
   "No missing projects": "No missing projects",
   "No missing projects found for {{name}} RoleAssignment. MultiClusterRoleAssignment reconciliation is in progress.": "No missing projects found for {{name}} RoleAssignment. MultiClusterRoleAssignment reconciliation is in progress.",

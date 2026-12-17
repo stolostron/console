@@ -1,16 +1,24 @@
 /* Copyright Contributors to the Open Cluster Management project */
-import { type AnsibleHookRun, getLatestAnsibleHook } from '~/resources'
-import { Cluster, ClusterStatus, getClusterStatusLabel, getClusterStatusType } from '../../../../../resources/utils'
+import { useContext } from 'react'
+import { type AnsibleHookRun, getLatestAnsibleHook, type ConfigMap, type Pod } from '~/resources'
+import {
+  Cluster,
+  ClusterStatus,
+  getClusterStatusLabel,
+  getClusterStatusType,
+  getLatest,
+} from '../../../../../resources/utils'
 import { AcmButton, AcmInlineStatus, Provider } from '../../../../../ui-components'
 import { ExternalLinkAltIcon, DownloadIcon } from '@patternfly/react-icons'
 import { Trans, useTranslation } from '../../../../../lib/acm-i18next'
 import { Link, generatePath, useLocation } from 'react-router'
 import { getClusterNavPath, NavigationPath } from '../../../../../NavigationPath'
 import { ClusterStatusMessageAlert } from './ClusterStatusMessageAlert'
-import { launchLogs, launchToYaml } from './HiveNotification'
-import { ButtonVariant, Button } from '@patternfly/react-core'
+import { launchToYaml } from './HiveNotification'
+import { ButtonVariant, Button, Tooltip } from '@patternfly/react-core'
 import { useAgentClusterInstall } from '../CreateCluster/components/assisted-installer/utils'
 import { useSharedAtoms, useSharedValue } from '../../../../../shared-atoms'
+import { PluginContext } from '../../../../../lib/PluginContext'
 import { launchToOCP } from '../../../../../lib/ocp-utils'
 import { isPosthookLinkDisabled, isPrehookLinkDisabled, jobPodsStillAvailable, launchJobLogs } from './ProgressStepBar'
 import { LogsDownloadButton } from '@openshift-assisted/ui-lib/cim'
@@ -170,19 +178,7 @@ export function StatusField(props: { cluster: Cluster }) {
           </AcmButton>
         )
       } else {
-        Action = () => (
-          <AcmButton
-            style={{ padding: 0, fontSize: 'inherit' }}
-            key={props.cluster.name}
-            onClick={() => launchLogs(props.cluster, configMaps)}
-            variant="link"
-            role="link"
-            icon={<ExternalLinkAltIcon />}
-            iconPosition="right"
-          >
-            {t('view.logs')}
-          </AcmButton>
-        )
+        Action = () => <HiveViewLogsLink cluster={props.cluster} configMaps={configMaps} />
       }
 
       break
@@ -304,4 +300,63 @@ export function StatusField(props: { cluster: Cluster }) {
       </div>
     )
   }
+}
+
+function HiveViewLogsLink({
+  cluster,
+  configMaps,
+}: Readonly<{
+  cluster: Cluster
+  configMaps: ConfigMap[]
+}>) {
+  const { t } = useTranslation()
+  const {
+    ocpApi: { useK8sWatchResource },
+  } = useContext(PluginContext)
+
+  const matchLabels: Record<string, string> = {
+    'hive.openshift.io/cluster-deployment-name': cluster.name!,
+  }
+  if (cluster.status === ClusterStatus.creating) {
+    matchLabels['hive.openshift.io/job-type'] = 'provision'
+  } else if (cluster.status === ClusterStatus.destroying) {
+    matchLabels['job-name'] = `${cluster.name}-uninstall`
+  }
+
+  const [pods, loaded] = useK8sWatchResource({
+    groupVersionKind: { version: 'v1', kind: 'Pod' },
+    namespace: cluster.namespace,
+    selector: { matchLabels },
+    isList: true,
+  })
+
+  const pod = loaded && Array.isArray(pods) ? getLatest<Pod>(pods as Pod[], 'metadata.creationTimestamp') : undefined
+  const podName = pod?.metadata?.name
+  const consoleUrl = configMaps.find((cm) => cm.metadata.name === 'console-public')?.data?.consoleURL
+  const hasLogs = !!podName && !!consoleUrl
+
+  const button = (
+    <AcmButton
+      style={{ padding: 0, fontSize: 'inherit' }}
+      key={cluster.name}
+      isDisabled={!hasLogs}
+      onClick={() => {
+        if (hasLogs) {
+          window.open(`${consoleUrl}/k8s/ns/${cluster.namespace}/pods/${podName}/logs`)
+        }
+      }}
+      variant="link"
+      role="link"
+      icon={<ExternalLinkAltIcon />}
+      iconPosition="right"
+    >
+      {t('view.logs')}
+    </AcmButton>
+  )
+
+  if (hasLogs) {
+    return button
+  }
+
+  return <Tooltip content={t('No logs available')}>{button}</Tooltip>
 }
