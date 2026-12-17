@@ -1,5 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { t } from '~/lib/test-helpers'
+import { AppSetModelType } from '~/resources'
 import { fleetResourceRequest } from '../../../../../resources/utils/fleet-resource-request'
 import { analyzeTopologyApplications } from './analyzeTopologyApplications'
 import { analyzeTopologyHealth, createSuggestsHealth } from './analyzeTopologyHealth'
@@ -153,7 +154,7 @@ describe('analyzeTopologyApplications', () => {
 
     const appSet = createAppSetNode({
       specs: {
-        isAppSetPullModel: true,
+        appSetModelType: AppSetModelType.manifestPullModel,
         appSetApps: [
           {
             metadata: { name: `${APPSET_NAME}-${CLUSTER_NAME}`, namespace: NAMESPACE },
@@ -195,7 +196,7 @@ describe('analyzeTopologyApplications', () => {
     const clusters = ['cluster-a', 'cluster-b', 'cluster-c', 'cluster-d']
     const appSet = createAppSetNode({
       specs: {
-        isAppSetPullModel: true,
+        appSetModelType: AppSetModelType.manifestPullModel,
         appSetClusters: clusters.map((name) => ({ name })),
         appSetApps: clusters.map((clusterName) => ({
           metadata: { name: `${APPSET_NAME}-${clusterName}`, namespace: NAMESPACE },

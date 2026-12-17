@@ -1,6 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
-import { PlacementKind } from '../../../../../resources'
+import { AppSetModelType, PlacementKind } from '../../../../../resources'
 import { PlacementApiVersion } from '../../../../../wizards/common/resources/IPlacement'
 import { getSubscriptionTopology } from './topologySubscription'
 import {
@@ -5537,7 +5537,7 @@ const result6: TestTopologyNode = {
   uid: 'member--deployed-resource--member--clusters--local-cluster--feng-hello-subscription-1--feng-hello--helloworld-app-deploy--deployment--pod--helloworld-app-deploy',
 }
 const application: TestSubscriptionApplicationModel = {
-  isAppSetPullModel: false,
+  appSetModelType: AppSetModelType.manifestPushModel,
   name: 'feng-cronjob',
   namespace: 'feng-cronjob',
   app: {

@@ -1,6 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import capitalize from 'lodash/capitalize'
 import { NodeStatus } from '@patternfly/react-topology'
+import { AppSetModelType } from '~/resources'
 import { typeToIconMap } from './nodeIconsMap'
 import { statusToIconMap } from './nodeStatusIconMap'
 import './nodeStatusIcons.css'
@@ -59,7 +60,18 @@ function getLabel(type: string | undefined, specs: any) {
       if (specs?.raw?.isChild) {
         return 'Application Set'
       }
-      return `${specs?.isAppSetPullModel ? 'Pull' : 'Push'} Application Set`
+      switch (specs?.appSetModelType) {
+        case AppSetModelType.manifestPushModel:
+          return 'Manifest Push Application Set'
+        case AppSetModelType.manifestPullModel:
+          return 'Manifest Pull Application Set'
+        case AppSetModelType.agentPushModel:
+          return 'Agent Push Application Set'
+        case AppSetModelType.agentPullModel:
+          return 'Agent Pull Application Set'
+        default:
+          return 'Application Set'
+      }
     case 'git':
     case 'chart':
       return getGitOrChartNodeLabel(specs)

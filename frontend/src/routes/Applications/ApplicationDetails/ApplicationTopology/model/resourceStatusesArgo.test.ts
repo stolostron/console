@@ -4,6 +4,7 @@
 
 import { waitFor } from '@testing-library/react'
 import { nockSearch } from '../../../../../lib/nock-util'
+import { AppSetModelType } from '~/resources'
 import { ApplicationModel, SearchQuery, Topology } from '../types'
 import { getArgoResourceStatuses } from './resourceStatusesArgo'
 
@@ -14658,7 +14659,7 @@ describe('getResourceStatuses', () => {
     isAppSet: false,
     isOCPApp: false,
     isFluxApp: false,
-    isAppSetPullModel: false,
+    appSetModelType: AppSetModelType.manifestPushModel,
   } as unknown as ApplicationModel
 
   const topology = {
@@ -16068,7 +16069,7 @@ describe('getResourceStatuses cluster scoped resources', () => {
     isAppSet: false,
     isOCPApp: false,
     isFluxApp: false,
-    isAppSetPullModel: false,
+    appSetModelType: AppSetModelType.manifestPushModel,
   } as unknown as ApplicationModel
 
   const topology = {

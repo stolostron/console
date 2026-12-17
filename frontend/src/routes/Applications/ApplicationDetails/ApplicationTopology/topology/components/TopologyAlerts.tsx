@@ -1,6 +1,14 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { css, keyframes } from '@emotion/css'
-import { Alert, AlertActionCloseButton, AlertActionLink, AlertGroup, AlertProps } from '@patternfly/react-core'
+import {
+  Alert,
+  AlertActionCloseButton,
+  AlertActionLink,
+  AlertGroup,
+  AlertProps,
+  Button,
+  ClipboardCopyButton,
+} from '@patternfly/react-core'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '~/lib/acm-i18next'
 import type { PulseColor, TopologyNode } from '../../types'
@@ -81,13 +89,28 @@ const bulletContent = css`
 
 const bulletContentYaml = css`
   font-family: Courier, monospace;
-  font-size: var(--pf-t--global--font--size--body--default);
+  font-size: 9pt;
   padding: 2px 8px 2px 16px;
   margin: 0;
   background-color: var(--pf-t--global--background--color--secondary--default);
   color: var(--pf-t--global--text--color--regular);
   white-space: pre-wrap;
   overflow-x: auto;
+`
+
+const bulletCommandRow = css`
+  display: flex;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--sm);
+`
+
+const bulletCommandText = css`
+  color: var(--pf-t--global--text--color--link--default);
+  flex: 1;
+  min-width: 0;
+  line-height: 1.2;
+  max-height: calc(5 * 1.2em);
+  overflow-y: auto;
 `
 
 /** Sorts alerts with major alerts first, then by severity status. */
@@ -135,6 +158,7 @@ export function TopologyAlerts({
   const [hasScrollbar, setHasScrollbar] = useState(false)
   const [processingAlertDismissed, setProcessingAlertDismissed] = useState(false)
   const [analyzingAlertDismissed, setAnalyzingAlertDismissed] = useState(false)
+  const [copiedCommandId, setCopiedCommandId] = useState<string>()
 
   const showProgressingOverlay = Boolean(isProcessingSave || isCreatingProgressing)
 
@@ -390,27 +414,67 @@ export function TopologyAlerts({
                     <p>{truncateMessage(alert.description.message)}</p>
                     {alert.description.bullets?.length ? (
                       <div className={bulletSpacer}>
-                        {alert.description.bullets.map((bullet, bulletIndex) => (
-                          <div key={`${bullet.title}-${bulletIndex}`}>
-                            <p className={bulletTitle}>
-                              <span className={bulletMarker}>{'\u25CF'}</span>
-                              {bullet.title}
-                              {bullet.link ? (
-                                <>
-                                  {' '}
-                                  <a href={bullet.link.url} target="_blank" rel="noreferrer">
-                                    {bullet.link.label}
-                                  </a>
-                                </>
+                        {alert.description.bullets.map((bullet, bulletIndex) => {
+                          const content = bullet.command ?? bullet.content
+                          const { link } = bullet
+                          const commandId = `${alertId}-command-${bulletIndex}`
+                          const isCommand = bullet.command !== undefined
+
+                          return (
+                            <div
+                              key={`${typeof bullet.title === 'string' ? bullet.title : 'rich-title'}-${bulletIndex}`}
+                            >
+                              <p className={bulletTitle}>
+                                <span className={bulletMarker}>{'\u25CF'}</span>
+                                {bullet.title}
+                                {link && 'url' in link && (
+                                  <>
+                                    {' '}
+                                    <a href={link.url} target="_blank" rel="noreferrer">
+                                      {link.label}
+                                    </a>
+                                  </>
+                                )}
+                                {link && 'syncNode' in link && onSyncResources && (
+                                  <>
+                                    {' '}
+                                    <Button variant="link" isInline onClick={() => onSyncResources(link.syncNode)}>
+                                      {link.label}
+                                    </Button>
+                                  </>
+                                )}
+                              </p>
+                              {content && content.length > 0 ? (
+                                <div className={`${bulletContent} ${isCommand ? bulletCommandRow : ''}`}>
+                                  <pre className={`${bulletContentYaml} ${isCommand ? bulletCommandText : ''}`}>
+                                    {content.join('\n')}
+                                  </pre>
+                                  {isCommand ? (
+                                    <ClipboardCopyButton
+                                      id={`copy-${commandId}`}
+                                      aria-label={t('Copy to clipboard')}
+                                      onClick={async () => {
+                                        try {
+                                          await navigator.clipboard.writeText(content.join('\n'))
+                                          setCopiedCommandId(commandId)
+                                          window.setTimeout(() => setCopiedCommandId(undefined), 2000)
+                                        } catch {
+                                          setCopiedCommandId((current) => (current === commandId ? undefined : current))
+                                        }
+                                      }}
+                                      exitDelay={500}
+                                      variant="plain"
+                                    >
+                                      {copiedCommandId === commandId
+                                        ? t('Successfully copied to clipboard!')
+                                        : t('Copy to clipboard')}
+                                    </ClipboardCopyButton>
+                                  ) : null}
+                                </div>
                               ) : null}
-                            </p>
-                            {bullet.content && bullet.content.length > 0 ? (
-                              <div className={bulletContent}>
-                                <pre className={bulletContentYaml}>{bullet.content.join('\n')}</pre>
-                              </div>
-                            ) : null}
-                          </div>
-                        ))}
+                            </div>
+                          )
+                        })}
                       </div>
                     ) : null}
                   </>

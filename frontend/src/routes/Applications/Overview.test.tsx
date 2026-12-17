@@ -28,6 +28,7 @@ import {
   ApplicationKind,
   IResource,
   ApplicationSetKind,
+  AppSetModelType,
   GitOpsCluster,
   GitOpsClusterApiVersion,
   GitOpsClusterKind,
@@ -652,6 +653,10 @@ describe('Create application dropdown - GitOps agent mode', () => {
       const manifestWork = {
         ...mockApplicationSet0,
         metadata: { ...mockApplicationSet0.metadata, name: 'manifestwork-appset' },
+        uidata: {
+          appSetPlacementData: mockApplicationSet0.uidata?.appSetPlacementData ?? ['', []],
+          appSetModelType: AppSetModelType.manifestPullModel,
+        },
         spec: {
           ...mockApplicationSet0.spec,
           template: {
@@ -667,6 +672,10 @@ describe('Create application dropdown - GitOps agent mode', () => {
           name: 'agent-appset',
           annotations: { 'apps.open-cluster-management.io/gitops-model': 'agent' },
         },
+        uidata: {
+          appSetPlacementData: mockApplicationSet0.uidata?.appSetPlacementData ?? ['', []],
+          appSetModelType: AppSetModelType.agentPullModel,
+        },
         spec: {
           ...mockApplicationSet0.spec,
           template: {
@@ -679,12 +688,36 @@ describe('Create application dropdown - GitOps agent mode', () => {
           },
         },
       }
-      renderOverviewWithGitOpsClusters(gitOpsClusters, [], [...applicationAggregate.res.items, manifestWork, agent])
+      const manifestPush = {
+        ...mockApplicationSet0,
+        metadata: { ...mockApplicationSet0.metadata, name: 'manifestpush-appset' },
+        uidata: {
+          appSetPlacementData: mockApplicationSet0.uidata?.appSetPlacementData ?? ['', []],
+          appSetModelType: AppSetModelType.manifestPushModel,
+        },
+      }
+      const agentPush = {
+        ...mockApplicationSet0,
+        metadata: { ...mockApplicationSet0.metadata, name: 'agentpush-appset' },
+        uidata: {
+          appSetPlacementData: mockApplicationSet0.uidata?.appSetPlacementData ?? ['', []],
+          appSetModelType: AppSetModelType.agentPushModel,
+        },
+      }
+      renderOverviewWithGitOpsClusters(
+        gitOpsClusters,
+        [],
+        [...applicationAggregate.res.items, manifestWork, agent, manifestPush, agentPush]
+      )
       await waitForText('agent-appset')
       const agentRow = screen.getByText('agent-appset').closest('tr')!
       const manifestWorkRow = screen.getByText('manifestwork-appset').closest('tr')!
+      const manifestPushRow = screen.getByText('manifestpush-appset').closest('tr')!
+      const agentPushRow = screen.getByText('agentpush-appset').closest('tr')!
       expect(within(agentRow).getByText('Agent pull')).toBeInTheDocument()
       expect(within(manifestWorkRow).getByText('ManifestWork pull')).toBeInTheDocument()
+      expect(within(manifestPushRow).getByText('ManifestWork push')).toBeInTheDocument()
+      expect(within(agentPushRow).getByText('Agent push')).toBeInTheDocument()
       expect(within(screen.getByText('applicationset-0').closest('tr')!).getAllByRole('cell')[2]).toHaveTextContent('-')
       expect(await axe(screen.getByRole('grid', { name: 'Applications table' }))).toHaveNoViolations()
     }

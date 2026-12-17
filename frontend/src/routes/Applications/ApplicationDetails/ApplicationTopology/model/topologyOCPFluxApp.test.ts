@@ -2,6 +2,7 @@
 'use strict'
 
 import { getQueryStringForLabel, processSearchResults, generateTopology } from './topologyOCPFluxApp'
+import { AppSetModelType } from '~/resources'
 import type {
   OCPFluxApplicationModel,
   TopologySearchResult,
@@ -165,7 +166,7 @@ const application: OCPFluxApplicationModel = {
   isArgoApp: false,
   isFluxApp: false,
   isOCPApp: true,
-  isAppSetPullModel: false,
+  appSetModelType: AppSetModelType.manifestPushModel,
   name: 'nodejs-sample',
   namespace: 'app1',
   placement: undefined,

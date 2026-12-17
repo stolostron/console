@@ -1,4 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
+import { AppSetModelType } from '~/resources'
+import type { GitOpsCluster, Placement } from '~/resources'
 import type { TopologyNode } from '../../types'
 import type { IFilteredConditionError, IResourcesWithStatus } from '../utils'
 
@@ -99,7 +101,7 @@ export const createAppSetNode = (overrides: Partial<TopologyNode> = {}): Topolog
         },
       ],
       appSetClusters: [{ name: CLUSTER_NAME }],
-      isAppSetPullModel: false,
+      appSetModelType: AppSetModelType.manifestPushModel,
       clusterNames: [CLUSTER_NAME],
       ...(specsOverrides as object),
     },
@@ -143,11 +145,46 @@ export const createPlacementNode = (
   }
 }
 
+export const createGitOpsCluster = (placementName = 'gitops-placement'): GitOpsCluster => ({
+  apiVersion: 'apps.open-cluster-management.io/v1beta1',
+  kind: 'GitOpsCluster',
+  metadata: { name: 'gitops', namespace: NAMESPACE },
+  spec: {
+    argoServer: { argoNamespace: NAMESPACE },
+    placementRef: {
+      apiVersion: 'cluster.open-cluster-management.io/v1beta1',
+      kind: 'Placement',
+      name: placementName,
+    },
+  },
+})
+
+export const createGitOpsClusterPlacement = (name = 'gitops-placement', conditionMessage?: string): Placement => ({
+  apiVersion: 'cluster.open-cluster-management.io/v1beta1',
+  kind: 'Placement',
+  metadata: { name, namespace: NAMESPACE },
+  spec: {},
+  ...(conditionMessage && {
+    status: {
+      conditions: [
+        {
+          lastTransitionTime: '2026-01-01T00:00:00Z',
+          type: 'PlacementSatisfied',
+          reason: 'NotSatisfied',
+          message: conditionMessage,
+          status: 'False' as const,
+        },
+      ],
+    },
+  }),
+})
+
 export const createDeploymentNode = (
   resources: {
     kind: string
     name: string
     cluster?: string
+    namespace?: string
     status?: string
     health?: { status?: string }
     requiresPruning?: boolean

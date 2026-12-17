@@ -20,6 +20,7 @@ export function useApplicationGitOpsMode() {
 
   return {
     hasGitOpsCluster: gitOpsClusters.length > 0,
+    gitOpsClusters,
     isArgoCDAgentModeEnabled,
     isPushModelEnabled,
   }

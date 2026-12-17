@@ -38,11 +38,20 @@ export type ApplicationStatuses = {
 }
 
 export type ApplicationStatusMap = Record<string, ApplicationStatuses>
+
+export enum AppSetModelType {
+  manifestPushModel = 'manifestPushModel',
+  manifestPullModel = 'manifestPullModel',
+  agentPushModel = 'agentPushModel',
+  agentPullModel = 'agentPullModel',
+}
+
 export interface IUIData {
   clusterList: string[]
   appClusterStatuses: ApplicationStatusMap[]
   appSetPlacementData: (string | string[])[]
   appSetApps: string[]
+  appSetModelType?: AppSetModelType
 }
 
 export interface IUIResource extends IResource {
@@ -51,7 +60,7 @@ export interface IUIResource extends IResource {
 export interface IAppSetData extends IUIData {
   appset: IResource
   appStatusByNameMap: Record<string, { health: { status: string }; sync: { status: string } }>
-  isAppSetPullModel: boolean
+  appSetModelType: AppSetModelType
 }
 
 export interface ResourceList<Resource extends IResource> {

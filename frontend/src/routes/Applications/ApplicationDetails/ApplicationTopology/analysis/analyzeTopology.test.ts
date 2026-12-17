@@ -1,7 +1,12 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { t } from '~/lib/test-helpers'
 import { analyzeTopology } from './analyzeTopology'
-import { createAppSetNode, createPlacementNode } from './__fixtures__/topologyAnalysisFixtures'
+import {
+  createAppSetNode,
+  createGitOpsCluster,
+  createGitOpsClusterPlacement,
+  createPlacementNode,
+} from './__fixtures__/topologyAnalysisFixtures'
 
 jest.mock('../../../../../resources/utils/fleet-resource-request', () => ({
   fleetResourceRequest: jest.fn(() => Promise.resolve({ errorMessage: 'not available' })),
@@ -15,11 +20,18 @@ describe('analyzeTopology', () => {
 
   it('analyzes applicationset topology and returns alerts', async () => {
     const appSet = createAppSetNode()
-    const placement = createPlacementNode('No ManagedCluster matches any of the cluster predicate')
+    const conditionMessage = 'No ManagedCluster matches any of the cluster predicate'
+    const placement = createPlacementNode(conditionMessage)
 
-    const alerts = await analyzeTopology([appSet, placement], t)
+    const alerts = await analyzeTopology(
+      [appSet, placement],
+      t,
+      [createGitOpsClusterPlacement('test-placement', conditionMessage)],
+      'local-cluster',
+      [createGitOpsCluster('test-placement')]
+    )
 
     expect(alerts.length).toBeGreaterThan(0)
-    expect(alerts[0].description?.bullets?.[0].title).toBe('Current predicates')
+    expect(alerts[0].description?.bullets?.some((bullet) => bullet.title === 'Current predicates')).toBe(true)
   })
 })
