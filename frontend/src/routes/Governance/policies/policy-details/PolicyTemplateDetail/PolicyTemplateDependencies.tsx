@@ -370,7 +370,10 @@ function getPolicyBranches(
   const namespace = reference.sourcePolicyNamespace ?? reference.declaredNamespace ?? policyNamespace
   const branches = normalizePolicyDependencyBranches(policy, namespace, location, true)
   branches.policyWide.sort(byReferenceId)
-  branches.templates.forEach((group) => group.references.sort(byReferenceId))
+  branches.templates.forEach((group) => {
+    // mutate in place
+    group.references.sort(byReferenceId)
+  })
   return branches
 }
 

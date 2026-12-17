@@ -5,67 +5,15 @@ import { LabelMap } from '../../../resources/utils'
 import { useSharedValue, useSharedAtoms } from '../../../shared-atoms'
 import { searchClient } from '../../Search/search-sdk/search-client'
 import { SearchInput, useSearchResultItemsAndRelatedItemsQuery } from '../../Search/search-sdk/search-sdk'
-import {
-  getSourceText,
-  isKyvernoApiGroup,
-  parseDiscoveredPolicies,
-  parseDiscoveredPolicyLabels,
-  parseStringMap,
-  resolveSource,
-} from '../common/util'
+import { isKyvernoApiGroup, parseDiscoveredPolicies, parseDiscoveredPolicyLabels } from '../common/util'
 import { createBundledDiscoveredPoliciesWorker } from './discoveredPoliciesWorker.factory'
 import { grouping } from './grouping'
-export interface ISourceType {
-  type: string //ex: 'Policy' | 'Git' | 'Multiple'
-  parentNs: string
-  parentName: string
-}
-export interface DiscoveredPolicyItem {
-  _uid: string
-  _hubClusterResource: boolean
-  kind: string
-  apigroup: string
-  apiversion: string
-  cluster: string
-  compliant?: string
-  responseAction: string
-  severity?: string
-  _isExternal?: boolean
-  annotation?: string
-  created: string
-  label?: string
-  kind_plural: string
-  // This is undefined on Gatekeeper constraints
-  namespace?: string
-  name: string
-  disabled?: boolean
-  // These are only for Operator policy
-  deploymentAvailable?: boolean
-  upgradeAvailable?: boolean
-  // This is only for Gatekeeper constraints
-  totalViolations?: number
-  // Not from search-collector. Attached in grouping function
-  source?: ISourceType
-  // ValidatingAdmissionPolicyBinding
-  policyName?: string
-  _ownedByGatekeeper?: boolean
-  validationActions?: string
-  // Kyverno resources: ClusterPolicy, Policy (kyverno.io) and ValidatingPolicy, MutatingPolicy, etc. (policies.kyverno.io)
-  validationFailureAction?: string
-  _missingResources?: string
-  _nonCompliantResources?: string
-}
-
-export interface DiscoveredPolicyTableItem {
-  id: string
-  name: string
-  severity: string
-  apigroup: string
-  kind: string
-  responseAction: string
-  policies: DiscoveredPolicyItem[]
-  source?: ISourceType
-}
+import type {
+  DiscoveredPoliciesResult,
+  DiscoveredPoliciesWorkerPayload,
+  DiscoveredPolicyTableItem,
+} from './discoveredPolicyTypes'
+export type { DiscoveredPolicyItem, DiscoveredPolicyTableItem, ISourceType } from './discoveredPolicyTypes'
 
 // If id (`policyName` + `policyKind` + `apiGroup`) exists, it returns a filtered `DiscoveredPolicyTable` based on `clusterName`.
 export function useFetchPolicies(policyName?: string, policyKind?: string, apiGroup?: string) {
@@ -240,19 +188,15 @@ export function useFetchPolicies(policyName?: string, policyKind?: string, apiGr
       return
     }
 
-    const payload = {
+    const payload: DiscoveredPoliciesWorkerPayload = {
       data: searchData,
       subscriptions,
       helmReleases,
       channels,
-      resolveSourceStr: resolveSource.toString(),
-      getSourceTextStr: getSourceText.toString(),
-      parseStringMapStr: parseStringMap.toString(),
-      parseDiscoveredPoliciesStr: parseDiscoveredPolicies.toString(),
     }
 
-    const applyWorkerResult = (result: { policyItems: unknown[]; relatedResources: unknown[] }) => {
-      const parsedData = parseDiscoveredPolicies(result.policyItems) as DiscoveredPolicyTableItem[]
+    const applyWorkerResult = (result: DiscoveredPoliciesResult) => {
+      const parsedData = parseDiscoveredPolicies(result.policyItems)
       setPolicyItems(parsedData)
       setRelatedResources(result.relatedResources)
       setLabelData(parseDiscoveredPolicyLabels(parsedData))
@@ -262,23 +206,12 @@ export function useFetchPolicies(policyName?: string, policyKind?: string, apiGr
     // Jest / environments without Worker: run grouping on the main thread.
     if (typeof Worker === 'undefined' || process.env.NODE_ENV === 'test') {
       const { createMessage } = grouping()
-      applyWorkerResult(
-        createMessage(
-          searchData,
-          helmReleases,
-          channels,
-          subscriptions,
-          payload.resolveSourceStr,
-          payload.getSourceTextStr,
-          payload.parseStringMapStr,
-          payload.parseDiscoveredPoliciesStr
-        )
-      )
+      applyWorkerResult(createMessage(searchData, helmReleases, channels, subscriptions))
       return
     }
     const worker = createBundledDiscoveredPoliciesWorker()
 
-    worker.onmessage = (e: MessageEvent<{ policyItems: unknown[]; relatedResources: unknown[] }>) => {
+    worker.onmessage = (e: MessageEvent<DiscoveredPoliciesResult>) => {
       applyWorkerResult(e.data)
     }
 

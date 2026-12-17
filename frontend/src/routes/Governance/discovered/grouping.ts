@@ -1,52 +1,44 @@
 /* Copyright Contributors to the Open Cluster Management project */
-type TResolveSource = (annotations: { [key: string]: any }, helmReleases: any, channels: any, subscriptions: any) => any
+import {
+  getSourceText,
+  parseDiscoveredPolicies,
+  parseStringMap,
+  resolveSource,
+} from '~/routes/Governance/common/discoveredPolicyUtils'
+import type {
+  DiscoveredPoliciesResult,
+  DiscoveredPoliciesWorkerPayload,
+  ISourceType,
+} from '~/routes/Governance/discovered/discoveredPolicyTypes'
+type TParseStringMap = typeof parseStringMap
 
-type TGetSourceText = (policySource: any, isExternal: boolean, t: any) => string
-
-type TParseStringMap = (anoString: string) => { [key: string]: string }
-
-type TParseDiscoveredPolicies = (data: any) => any
-export interface ISourceType {
-  type: any //ex: 'Policy' | 'Git' | 'Multiple'
-  parentNs: string
-  parentName: string
+interface PolicySourceItem {
+  label?: string
+  annotation?: string
+  _isExternal?: boolean | string
 }
 
 export function grouping(): {
   getPolicySource: (
-    policy: any,
-    helmReleases: any[],
-    channels: any[],
-    subscriptions: any[],
-    resolveSource: TResolveSource,
-    getSourceText: TGetSourceText,
-    parseStringMap: TParseStringMap
+    policy: PolicySourceItem,
+    helmReleases: DiscoveredPoliciesWorkerPayload['helmReleases'],
+    channels: DiscoveredPoliciesWorkerPayload['channels'],
+    subscriptions: DiscoveredPoliciesWorkerPayload['subscriptions']
   ) => ISourceType
   createMessage: (
-    data: any,
-    helmReleases: any[],
-    channels: any[],
-    subscriptions: any[],
-    resolveSource: string,
-    getSourceText: string,
-    parseStringMap: string,
-    parseDiscoveredPolicies: string
-  ) => {
-    policyItems: any[]
-    relatedResources: any[]
-    kyvernoPolicyReports: any[]
-  }
+    data: DiscoveredPoliciesWorkerPayload['data'],
+    helmReleases: DiscoveredPoliciesWorkerPayload['helmReleases'],
+    channels: DiscoveredPoliciesWorkerPayload['channels'],
+    subscriptions: DiscoveredPoliciesWorkerPayload['subscriptions']
+  ) => DiscoveredPoliciesResult
 } {
   const getPolicySource = (
-    policy: any,
-    helmReleases: any[],
-    channels: any[],
-    subscriptions: any[],
-    resolveSource: TResolveSource,
-    getSourceText: TGetSourceText,
-    parseStringMap: TParseStringMap
+    policy: PolicySourceItem,
+    helmReleases: DiscoveredPoliciesWorkerPayload['helmReleases'],
+    channels: DiscoveredPoliciesWorkerPayload['channels'],
+    subscriptions: DiscoveredPoliciesWorkerPayload['subscriptions']
   ): ISourceType => {
-    const parentPolicy = parseStringMap(policy.label)['policy.open-cluster-management.io/policy']
+    const parentPolicy = parseStringMap(policy.label ?? '')['policy.open-cluster-management.io/policy']
     const parentNs = parentPolicy?.split('.')[0] ?? ''
     const parentName = parentPolicy?.split('.')[1] ?? ''
 
@@ -61,8 +53,8 @@ export function grouping(): {
     const isExternal = policy._isExternal
     let source: string = 'Local'
     if (isExternal) {
-      const policySource = resolveSource(parseStringMap(policy.annotation), helmReleases, channels, subscriptions)
-      source = policySource ? getSourceText(policySource, isExternal, (s: string) => s) : 'Managed externally'
+      const policySource = resolveSource(parseStringMap(policy.annotation ?? ''), helmReleases, channels, subscriptions)
+      source = policySource ? getSourceText(policySource, Boolean(isExternal), (key) => key) : 'Managed externally'
     }
     // source is string
     return {
@@ -142,19 +134,11 @@ export function grouping(): {
   }
 
   const createMessage = (
-    data: any,
-    helmReleases: any[],
-    channels: any[],
-    subscriptions: any[],
-    resolveSourceStr: string,
-    getSourceTextStr: string,
-    parseStringMapStr: string,
-    parseDiscoveredPoliciesStr: string
-  ): {
-    policyItems: any[]
-    relatedResources: any[]
-    kyvernoPolicyReports: any[]
-  } => {
+    data: DiscoveredPoliciesWorkerPayload['data'],
+    helmReleases: DiscoveredPoliciesWorkerPayload['helmReleases'],
+    channels: DiscoveredPoliciesWorkerPayload['channels'],
+    subscriptions: DiscoveredPoliciesWorkerPayload['subscriptions']
+  ): DiscoveredPoliciesResult => {
     let searchDataItems: any[] = []
     let kyvernoPolicyReports: any[] = []
 
@@ -275,11 +259,6 @@ export function grouping(): {
       }
     }
 
-    const resolveSource = eval(resolveSourceStr) as TResolveSource
-    const getSourceText = eval(getSourceTextStr) as TGetSourceText
-    const parseStringMap = eval(parseStringMapStr) as TParseStringMap
-    const parseDiscoveredPolicies = eval(parseDiscoveredPoliciesStr) as TParseDiscoveredPolicies
-
     const kyvernoViolationMap: { [policyNamespaceName: string]: number } = {}
     const reportMap: { [resourceUid: string]: any } = {}
 
@@ -316,7 +295,7 @@ export function grouping(): {
       })
     }
 
-    const policiesWithSource = (parseDiscoveredPolicies(searchDataItems) as any[])
+    const policiesWithSource = parseDiscoveredPolicies(searchDataItems)
       ?.filter(
         // Filter out ValidatingAdmissionPolicyBinding instances created by Gatekeeper and Kyverno.
         (policy: any): any =>
@@ -328,15 +307,7 @@ export function grouping(): {
       .map((policy: any): any => {
         const sourceAdded = {
           ...policy,
-          source: getPolicySource(
-            policy,
-            helmReleases,
-            channels,
-            subscriptions,
-            resolveSource,
-            getSourceText,
-            parseStringMap
-          ),
+          source: getPolicySource(policy, helmReleases, channels, subscriptions),
         }
         // Add violation to kyverno
         if (isKyvernoApiGroup(policy.apigroup)) {
