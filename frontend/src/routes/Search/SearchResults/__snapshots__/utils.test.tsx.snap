@@ -9,11 +9,6 @@ exports[`Correctly return empty row Actions for Application 1`] = `
   },
   {
     "click": [Function],
-    "id": "view-application-topology",
-    "title": "View Application topology",
-  },
-  {
-    "click": [Function],
     "id": "edit",
     "title": "Edit Application",
   },

@@ -16,7 +16,6 @@ import type {
   ClusterInfo,
   ClusterStatus,
   ResourceItemWithStatus,
-  SubscriptionItem,
   PodInfo,
   ApplicationModel,
   ExtendedTopology,
@@ -24,7 +23,6 @@ import type {
   ResourceStatusResult,
   ApplicationData,
   AppSetApplicationModel,
-  SubscriptionApplicationData,
 } from '../types'
 import {
   ArgoApplication,
@@ -33,7 +31,6 @@ import {
 } from '../../../../../resources/argo-application'
 import { getArgoResourceStatuses } from './resourceStatusesArgo'
 import { getAppSetResourceStatuses } from './resourceStatusesAppSet'
-import { getSubscriptionResourceStatuses } from './resourceStatusesSubscription'
 import { deepClone, safeGet, safeSet } from '../utils'
 import type { TFunction } from 'i18next'
 import { getStateNames } from './NodeDetailsProviderStatuses'
@@ -42,7 +39,6 @@ import { getStateNames } from './NodeDetailsProviderStatuses'
 const specPulse = 'specs.pulse'
 const specShapeType = 'specs.shapeType'
 export const specIsDesign = 'specs.isDesign'
-const specIsBlocked = 'specs.isBlocked'
 export const showResourceYaml = 'show_resource_yaml'
 
 // Status constants for UI display
@@ -88,7 +84,6 @@ const redPulse: PulseColor = 'red'
 const greenPulse: PulseColor = 'green'
 const yellowPulse: PulseColor = 'yellow'
 const orangePulse: PulseColor = 'orange'
-const blockedPulse: PulseColor = 'blocked'
 const syncPulse: PulseColor = 'sync'
 
 ///////////////////////////////////////////////////////////////////////////////////////
@@ -112,7 +107,7 @@ export const computeNodeStatus = (
   hubClusterName: string
 ): PulseColor => {
   let pulse: PulseColor = greenPulse
-  let shapeType = node.type
+  const shapeType = node.type
   let apiVersion: string | undefined
 
   // Show spinner while still querying statuses
@@ -128,7 +123,6 @@ export const computeNodeStatus = (
 
   const isDeployable = isDeployableResource(node)
   const isDesign = safeGet(node, specIsDesign, false)
-  const isBlocked = safeGet(node, specIsBlocked, false)
 
   // Compute status based on node type
   switch (node.type) {
@@ -143,13 +137,7 @@ export const computeNodeStatus = (
         // This is an Argo CD application
         pulse = getPulseStatusForArgoApp(node)
       } else {
-        if (isDeployable || !isDesign) {
-          // Deployable resource or not a design-time node
-          pulse = getPulseStatusForGenericNode(node, t, hubClusterName)
-        } else if (!safeGet<any>(node, 'specs.channels')) {
-          // Design-time application without channels (no linked subscription)
-          pulse = redPulse
-        }
+        pulse = getPulseStatusForGenericNode(node, t, hubClusterName)
       }
       break
 
@@ -172,19 +160,6 @@ export const computeNodeStatus = (
       }
       break
 
-    case 'subscription':
-      if (isBlocked) {
-        // Subscription is blocked by time window
-        pulse = blockedPulse
-      } else if (isDeployable || !isDesign) {
-        pulse = getPulseStatusForGenericNode(node, t, hubClusterName)
-      } else {
-        // Design-time subscription - check subscription-specific status
-        pulse = getPulseStatusForSubscription(node, hubClusterName)
-        shapeType = getShapeTypeForSubscription(node)
-      }
-      break
-
     case 'cluster':
       pulse = getPulseStatusForCluster(node, hubClusterName)
       break
@@ -198,94 +173,6 @@ export const computeNodeStatus = (
   safeSet(node, specPulse, pulse)
   safeSet(node, specShapeType, shapeType)
   return pulse
-}
-
-/////////////////////////////////////////////////////////////////
-///////////////// SUBSCRIPTION //////////////////////////////////
-/////////////////////////////////////////////////////////////////
-
-/**
- * Computes the pulse status for a subscription node based on its deployment state
- * across clusters and any reported errors.
- *
- * @param node - The subscription node to evaluate
- * @param hubClusterName - Name of the hub cluster
- * @returns The pulse color representing subscription status
- */
-export const getPulseStatusForSubscription = (node: TopologyNodeWithStatus, hubClusterName: string): PulseColor => {
-  let pulse: PulseColor = greenPulse
-
-  const resourceMap = safeGet<any>(node, `specs.${node.type}Model`)
-  if (!resourceMap) {
-    // Resource not available from search
-    pulse = orangePulse
-    return pulse
-  }
-
-  let isPlaced = false
-  const onlineClusters = getOnlineClusters(node, hubClusterName)
-
-  // Check subscription status across all clusters
-  ;(Object.values(resourceMap) as SubscriptionItem[][]).flat().forEach((subscriptionItem: SubscriptionItem) => {
-    const clsName = safeGet<string>(subscriptionItem, 'cluster', '')
-    if (subscriptionItem.status) {
-      if ((subscriptionItem.status || '').includes('Failed')) {
-        pulse = redPulse
-      }
-      if (subscriptionItem.status === 'Subscribed' || subscriptionItem.status === 'Propagated') {
-        isPlaced = true // At least one cluster has successful placement
-      }
-      if (
-        (!onlineClusters.includes(clsName) ||
-          (subscriptionItem.status !== 'Subscribed' && subscriptionItem.status !== 'Propagated')) &&
-        pulse !== redPulse
-      ) {
-        pulse = yellowPulse // Cluster offline or subscription not successful
-      }
-    }
-  })
-
-  // If no placement found, set to yellow
-  if (pulse === greenPulse && !isPlaced) {
-    pulse = yellowPulse
-  }
-
-  // Check subscription report results for failures
-  const subscriptionReportResults = safeGet(node, 'report.results', []) as Array<{ result?: string; source?: string }>
-  subscriptionReportResults.forEach((clusterResult) => {
-    if (clusterResult.result === 'failed') {
-      pulse = redPulse
-    }
-  })
-
-  // Check package statuses for failures
-  const statuses = safeGet(node, 'specs.raw.status.statuses', {}) as Record<string, any>
-  Object.values(statuses).forEach((cluster) => {
-    const packageItems = safeGet(cluster, 'packages', {})
-    const failedPackage = Object.values(packageItems).find(
-      (item: any) => safeGet<string>(item, 'phase', '') === 'Failed'
-    )
-    if (failedPackage && pulse === greenPulse) {
-      pulse = yellowPulse
-    }
-  })
-
-  return pulse
-}
-
-/**
- * Determines the shape type for a subscription node based on whether it's blocked.
- *
- * @param node - The subscription node to evaluate
- * @returns The shape type string for rendering
- */
-export const getShapeTypeForSubscription = (node: TopologyNodeWithStatus): string => {
-  const blocked = safeGet<string>(node, 'specs.raw.status.message', '').includes('Blocked')
-  if (blocked) {
-    return 'subscriptionblocked'
-  } else {
-    return 'subscription'
-  }
 }
 
 /////////////////////////////////////////////////////////////////
@@ -719,12 +606,12 @@ export const getPulseForData = (available: number, desired: number, podsUnavaila
 /**
  * Retrieves resource statuses for different types of applications based on their configuration.
  * This function acts as a dispatcher that routes to the appropriate resource status retrieval
- * function based on the application type (Argo, ApplicationSet, OCP, Flux, or Subscription).
+ * function based on the application type (Argo, ApplicationSet, OCP, or Flux).
  *
  * @param application - The application model containing metadata and type information
  * @param appData - Application data object that will be augmented with status information
  * @param topology - Topology data structure containing nodes and links (optional for some app types)
- * @returns Promise resolving to an object containing resource statuses, related resources, and updated app data
+ * @returns Promise resolving to an object containing resource statuses and updated app data
  */
 export async function getResourceStatuses(
   application: ApplicationModel,
@@ -748,21 +635,16 @@ export async function getResourceStatuses(
     results = {
       // Reuse the search data we fetched before to avoid redundant API calls
       resourceStatuses: topology.rawSearchData,
-      relatedResources: {},
     }
   } else {
-    // Handle subscription-based applications (ACM/MCE subscription model)
-    results = await getSubscriptionResourceStatuses(application, appDataWithStatuses as SubscriptionApplicationData)
+    throw new Error(`Unsupported application type for topology statuses: ${application.name}`)
   }
 
-  // Extract results and ensure relatedResources is always defined
-  const { resourceStatuses, relatedResources = {} } = results
+  const { resourceStatuses } = results
 
-  // Return deep-cloned resource statuses to prevent external mutations,
-  // along with related resources and the augmented app data
+  // Return deep-cloned resource statuses to prevent external mutations, with augmented app data.
   return {
     resourceStatuses: deepClone(resourceStatuses),
-    relatedResources,
     appDataWithStatuses,
   }
 }

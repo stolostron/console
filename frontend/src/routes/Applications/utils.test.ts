@@ -1,7 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import { sha256 } from 'js-sha256'
-import { ApplicationKind, ApplicationSetKind, IResource } from '../../resources'
+import { ApplicationSetKind, IResource } from '../../resources'
 import { getApplicationId, getLabels, isOCPAppResource } from './utils'
 import { ApplicationStatus } from './model/application-status'
 import { OCPAppResource } from '../../resources/ocp-app-resource'
@@ -176,8 +176,8 @@ describe('Applications utils', () => {
 
     it('returns false when resource has no label property', () => {
       const resource: IResource = {
-        apiVersion: 'app.k8s.io/v1beta1',
-        kind: ApplicationKind,
+        apiVersion: 'apps/v1',
+        kind: 'Deployment',
         metadata: { name: 'app-0', namespace: 'ns-0' },
       }
       expect(isOCPAppResource(resource)).toBe(false)

@@ -718,11 +718,6 @@ const mockApiPathList: APIResourceNames = {
       pluralName: 'subjectaccessreviews',
     },
   },
-  'app.k8s.io/v1beta1': {
-    Application: {
-      pluralName: 'applications',
-    },
-  },
   'search.open-cluster-management.io/v1alpha1': {
     Search: {
       pluralName: 'searches',

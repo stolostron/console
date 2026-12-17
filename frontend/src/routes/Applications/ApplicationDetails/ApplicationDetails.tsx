@@ -24,14 +24,7 @@ import { useTranslation } from '../../../lib/acm-i18next'
 import { PluginContext } from '../../../lib/PluginContext'
 import { canUser, rbacPatch } from '../../../lib/rbac-util'
 import { NavigationPath } from '../../../NavigationPath'
-import {
-  Application,
-  ApplicationDefinition,
-  ApplicationKind,
-  ApplicationSetDefinition,
-  ApplicationSetKind,
-  IUIResource,
-} from '../../../resources'
+import { ApplicationSetDefinition, IResource, IUIResource } from '../../../resources'
 import { useSharedValueGetter, useSharedAtoms } from '../../../shared-atoms'
 import {
   AcmActionGroup,
@@ -45,7 +38,7 @@ import { useAllClusters } from '../../Infrastructure/Clusters/ManagedClusters/co
 import { searchClient } from '../../Search/search-sdk/search-client'
 import { useSearchCompleteQuery } from '../../Search/search-sdk/search-sdk'
 import { DeleteResourceModal, IDeleteResourceModalProps } from '../components/DeleteResourceModal'
-import { getAppChildResources, getSearchLink, isResourceTypeOf } from '../helpers/resource-helper'
+import { getSearchLink, isResourceTypeOf } from '../helpers/resource-helper'
 import { getApplication } from './ApplicationTopology/model/application'
 import { getResourceStatuses } from './ApplicationTopology/model/computeStatuses'
 import { getTopology } from './ApplicationTopology/model/topology'
@@ -73,11 +66,6 @@ export type ApplicationDataType = {
 
 export type ApplicationDetailsContext = {
   applicationData?: ApplicationDataType
-  channelControl: {
-    allChannels: string[]
-    activeChannel: string | undefined
-    setActiveChannel: (channel: string) => void
-  }
   toolbarControl: ToolbarControl
   /** Re-fetches application, topology, and resource statuses (same as the periodic refresh). */
   refreshResources?: () => void
@@ -102,27 +90,15 @@ export default function ApplicationDetailsPage() {
   const { name = '', namespace = '' } = useParams()
 
   const { t } = useTranslation()
-  const {
-    applicationsState,
-    channelsState,
-    placementsState,
-    placementDecisionsState,
-    subscriptionReportsState,
-    subscriptionsState,
-    THROTTLE_EVENTS_DELAY,
-    servicesState,
-  } = useSharedAtoms()
+  const { THROTTLE_EVENTS_DELAY, servicesState } = useSharedAtoms()
 
   const [waitForApplication, setWaitForApplication] = useState<boolean>(true)
   const [applicationNotFound, setApplicationNotFound] = useState<boolean>(false)
-  const [activeChannel, setActiveChannel] = useState<string | undefined>()
-  const [allChannels, setAllChannels] = useState<string[]>([])
   const toolbarControl = useToolbarControl()
   const [applicationData, setApplicationData] = useState<ApplicationDataType>()
   const [modalProps, setModalProps] = useState<IDeleteResourceModalProps | { open: false }>({
     open: false,
   })
-  const [canDeleteApplication, setCanDeleteApplication] = useState<boolean>(false)
   const [canDeleteApplicationSet, setCanDeleteApplicationSet] = useState<boolean>(false)
   const [pluginModal, setPluginModal] = useState<JSX.Element>()
   const { acmExtensions } = useContext(PluginContext)
@@ -134,42 +110,11 @@ export default function ApplicationDetailsPage() {
   const refreshRequestIdRef = useRef(0)
   const refreshApplicationResourcesRef = useRef<() => Promise<void>>(async () => {})
   const navigate = useNavigate()
-  const isArgoApp = applicationData?.application?.isArgoApp
   const isAppSet = applicationData?.application?.isAppSet
   const isOCPApp = applicationData?.application?.isOCPApp
-  const isFluxApp = applicationData?.application?.isFluxApp
   const clusters = useAllClusters(true)
 
-  const hubCluster = useLocalHubName()
-
-  const applicationsGetter = useSharedValueGetter(applicationsState)
   const servicesGetter = useSharedValueGetter(servicesState)
-  const channelsGetter = useSharedValueGetter(channelsState)
-  const placementsGetter = useSharedValueGetter(placementsState)
-  const subscriptionsGetter = useSharedValueGetter(subscriptionsState)
-  const subscriptionReportsGetter = useSharedValueGetter(subscriptionReportsState)
-  const placementDecisionsGetter = useSharedValueGetter(placementDecisionsState)
-
-  const getSharedStates = useCallback(
-    () => ({
-      applications: applicationsGetter(),
-      channels: channelsGetter(),
-      placements: placementsGetter(),
-      subscriptions: subscriptionsGetter(),
-      subscriptionReports: subscriptionReportsGetter(),
-      placementDecisions: placementDecisionsGetter(),
-      services: servicesGetter(),
-    }),
-    [
-      applicationsGetter,
-      channelsGetter,
-      placementDecisionsGetter,
-      placementsGetter,
-      subscriptionReportsGetter,
-      subscriptionsGetter,
-      servicesGetter,
-    ]
-  )
 
   const getActions = useCallback(() => {
     const actions: any = [
@@ -205,51 +150,33 @@ export default function ApplicationDetailsPage() {
       },
     ]
 
-    if (applicationData && !isArgoApp && !isOCPApp && !isFluxApp) {
+    if (applicationData && isAppSet) {
       const selectedApp = applicationData?.application.app
-      if (isAppSet) {
-        actions.push({
-          id: 'edit-application',
-          text: t('Edit application'),
-          click: () => {
-            void navigate(
-              NavigationPath.editApplicationArgo
-                .replace(namespaceString, selectedApp.metadata?.namespace)
-                .replace(nameString, selectedApp.metadata?.name)
-            )
-          },
-          rbac: [
-            selectedApp &&
-              rbacPatch(selectedApp, selectedApp?.metadata.namespace ?? '', selectedApp?.metadata.name ?? ''),
-          ],
-        })
-      }
+      actions.push({
+        id: 'edit-application',
+        text: t('Edit application'),
+        click: () => {
+          void navigate(
+            NavigationPath.editApplicationArgo
+              .replace(namespaceString, selectedApp.metadata?.namespace)
+              .replace(nameString, selectedApp.metadata?.name)
+          )
+        },
+        rbac: [
+          selectedApp &&
+            rbacPatch(selectedApp, selectedApp?.metadata.namespace ?? '', selectedApp?.metadata.name ?? ''),
+        ],
+      })
       actions.push({
         id: 'delete-application',
         text: t('Delete application'),
         click: () => {
-          const sharedStates = getSharedStates()
-
-          const appChildResources =
-            selectedApp.kind === ApplicationKind
-              ? getAppChildResources(
-                  selectedApp,
-                  sharedStates.applications,
-                  sharedStates.subscriptions,
-                  sharedStates.placements,
-                  sharedStates.channels,
-                  hubCluster
-                )
-              : [[], []]
-          /* istanbul ignore else */
           const appSetPlacementData = (selectedApp as IUIResource)?.uidata?.appSetPlacementData ?? ['', []]
           setModalProps({
             open: true,
-            canRemove: selectedApp.kind === ApplicationSetKind ? canDeleteApplicationSet : canDeleteApplication,
+            canRemove: canDeleteApplicationSet,
             resource: selectedApp,
             loading: false,
-            selected: appChildResources[0], // children
-            shared: appChildResources[1], // shared children
             appSetPlacement: appSetPlacementData[0] as string,
             appSetsSharingPlacement: appSetPlacementData[1] as string[],
             appKind: selectedApp.kind,
@@ -283,20 +210,7 @@ export default function ApplicationDetailsPage() {
       }
     }
     return actions
-  }, [
-    t,
-    applicationData,
-    isArgoApp,
-    isOCPApp,
-    isFluxApp,
-    acmExtensions.applicationAction,
-    navigate,
-    isAppSet,
-    getSharedStates,
-    hubCluster,
-    canDeleteApplicationSet,
-    canDeleteApplication,
-  ])
+  }, [t, applicationData, isOCPApp, acmExtensions.applicationAction, navigate, isAppSet, canDeleteApplicationSet])
 
   const searchCompleteResults = useSearchCompleteQuery({
     skip: false,
@@ -311,13 +225,6 @@ export default function ApplicationDetailsPage() {
     },
   })
 
-  useEffect(() => {
-    const canDeleteApplicationPromise = canUser('delete', ApplicationDefinition)
-    canDeleteApplicationPromise.promise
-      .then((result) => setCanDeleteApplication(result.status?.allowed!))
-      .catch((err) => console.error(err))
-    return () => canDeleteApplicationPromise.abort()
-  }, [])
   useEffect(() => {
     const canDeleteApplicationSetPromise = canUser('delete', ApplicationSetDefinition)
     canDeleteApplicationSetPromise.promise
@@ -371,19 +278,9 @@ export default function ApplicationDetailsPage() {
     const isLatestRefresh = () => requestId === refreshRequestIdRef.current
 
     try {
-      const sharedStates = getSharedStates()
+      const services = servicesGetter()
 
-      const application = await getApplication(
-        namespace,
-        name,
-        backendUrl,
-        activeChannel,
-        sharedStates,
-        cluster,
-        apiVersion,
-        clusters,
-        localHubName
-      )
+      const application = await getApplication(namespace, name, backendUrl, cluster, apiVersion, clusters, localHubName)
       if (!isLatestRefresh()) {
         return
       }
@@ -396,11 +293,10 @@ export default function ApplicationDetailsPage() {
           application,
           clusters,
           localHubName,
-          lastRefreshRef?.current?.relatedResources,
           {
             cluster,
           },
-          sharedStates.services
+          services
         )
         if (!isLatestRefresh()) {
           return
@@ -414,15 +310,14 @@ export default function ApplicationDetailsPage() {
             topology,
             appData,
           })
-          setActiveChannel(application.activeChannel)
-          setAllChannels(application.channels ?? [])
         }
 
-        const { resourceStatuses, relatedResources, appDataWithStatuses } = await getResourceStatuses(
-          application,
-          appData,
-          topology
-        )
+        if (!topology) {
+          lastRefreshRef.current = { application }
+          return
+        }
+
+        const { resourceStatuses, appDataWithStatuses } = await getResourceStatuses(application, appData, topology)
         if (!isLatestRefresh()) {
           return
         }
@@ -431,12 +326,11 @@ export default function ApplicationDetailsPage() {
           application,
           clusters,
           localHubName,
-          relatedResources,
           {
             topology,
             cluster,
           },
-          sharedStates.services
+          services
         )
         if (!isLatestRefresh()) {
           return
@@ -448,9 +342,7 @@ export default function ApplicationDetailsPage() {
           appData: appDataWithStatuses,
           statuses: resourceStatuses,
         })
-        setActiveChannel(application.activeChannel)
-        setAllChannels(application?.channels ?? [])
-        lastRefreshRef.current = { application, resourceStatuses, relatedResources }
+        lastRefreshRef.current = { application, resourceStatuses }
       }
     } catch (err) {
       if (isLatestRefresh()) {
@@ -477,12 +369,11 @@ export default function ApplicationDetailsPage() {
     // because clusters is an array and will change on every render
   }, [
     waitForApplication,
-    activeChannel,
     apiVersion,
     cluster,
     name,
     namespace,
-    getSharedStates,
+    servicesGetter,
     backendUrl,
     clustersString,
     localHubName,
@@ -495,15 +386,10 @@ export default function ApplicationDetailsPage() {
   const applicationDetailsContext = useMemo<ApplicationDetailsContext>(
     () => ({
       applicationData,
-      channelControl: {
-        allChannels,
-        activeChannel,
-        setActiveChannel,
-      },
       toolbarControl,
       refreshResources,
     }),
-    [activeChannel, allChannels, applicationData, refreshResources, toolbarControl]
+    [applicationData, refreshResources, toolbarControl]
   )
 
   if (!applicationData) {
@@ -543,7 +429,7 @@ export default function ApplicationDetailsPage() {
             ) : (
               <AcmActionGroup>
                 {[
-                  <RbacDropdown<Application>
+                  <RbacDropdown<IResource>
                     id={`${applicationData?.application.app?.metadata.name ?? 'app'}-actions`}
                     key={`${applicationData?.application.app?.metadata.name ?? 'app'}-actions`}
                     item={applicationData?.application.app}

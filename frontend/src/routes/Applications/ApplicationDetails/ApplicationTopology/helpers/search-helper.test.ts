@@ -13,45 +13,30 @@ import {
 } from './search-helper'
 
 describe('convertStringToQuery', () => {
-  const string1: string = 'kind:Subscription name:test'
-  const string2: string = 'kind:Channel name:test'
-  const string3: string = 'kind:Placement name:test'
+  it('parses a resource query without inferred related kinds', () => {
+    const result: SearchQuery = {
+      filters: [
+        { property: 'kind', values: ['Deployment'] },
+        { property: 'name', values: ['test'] },
+      ],
+      keywords: [],
+      relatedKinds: [],
+    }
 
-  const result1: SearchQuery = {
-    filters: [
-      {
-        property: 'kind',
-        values: ['Subscription'],
-      },
-      {
-        property: 'name',
-        values: ['test'],
-      },
-    ],
-    keywords: [],
-    relatedKinds: ['Placement', 'Deployable', 'Application', 'Subscription', 'Channel'],
-  }
+    expect(convertStringToQuery('kind:Deployment name:test')).toEqual(result)
+  })
 
-  const result2: SearchQuery = {
-    filters: [
-      { property: 'kind', values: ['Channel'] },
-      { property: 'name', values: ['test'] },
-    ],
-    keywords: [],
-    relatedKinds: ['Subscription'],
-  }
-  const result3: SearchQuery = {
-    filters: [
-      { property: 'kind', values: ['Placement'] },
-      { property: 'name', values: ['test'] },
-    ],
-    keywords: [],
-    relatedKinds: ['Subscription'],
-  }
-  it('convert string to query', () => {
-    expect(convertStringToQuery(string1)).toEqual(result1)
-    expect(convertStringToQuery(string2)).toEqual(result2)
-    expect(convertStringToQuery(string3)).toEqual(result3)
+  it('parses filters and keywords', () => {
+    const expected: SearchQuery = {
+      filters: [
+        { property: 'namespace', values: ['default'] },
+        { property: 'kind', values: ['Service'] },
+      ],
+      keywords: ['frontend'],
+      relatedKinds: [],
+    }
+
+    expect(convertStringToQuery('frontend namespace:default kind:Service')).toEqual(expected)
   })
 })
 

@@ -193,7 +193,13 @@ export function getRowActions(
   ) {
     return []
   } else if (resourceKind.toLowerCase() === 'application') {
-    return [viewApplication, viewAppTopology, editButton, viewRelatedButton, deleteButton]
+    return [
+      viewApplication,
+      ...(item?.apigroup === 'argoproj.io' ? [viewAppTopology] : []),
+      editButton,
+      viewRelatedButton,
+      deleteButton,
+    ]
   } else if (resourceKind.toLowerCase() === 'virtualmachinesnapshot') {
     const isVMRunning = item?.status === 'Running'
     return getVMSnapshotActions(

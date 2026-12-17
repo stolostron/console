@@ -1,6 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { Metadata } from './metadata'
 import { IResource, IResourceDefinition } from './resource'
+import { ApplicationSetApiVersion } from './application-set'
 
 export const ArgoApplicationApiVersion = 'argoproj.io/v1alpha1'
 export type ArgoApplicationApiVersionType = 'argoproj.io/v1alpha1'
@@ -10,6 +11,11 @@ export type ArgoApplicationKindType = 'Application'
 
 export const ArgoApplicationDefinition: IResourceDefinition = {
   apiVersion: ArgoApplicationApiVersion,
+  kind: ArgoApplicationKind,
+}
+
+export const DiscoveredArgoApplicationDefinition: IResourceDefinition = {
+  apiVersion: ApplicationSetApiVersion,
   kind: ArgoApplicationKind,
 }
 

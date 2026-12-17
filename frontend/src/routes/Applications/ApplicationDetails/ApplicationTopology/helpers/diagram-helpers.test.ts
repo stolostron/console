@@ -289,7 +289,7 @@ describe('getNameWithoutChartRelease node with release name plus pod name', () =
 
 describe('getNameWithoutChartRelease node for helmrelease no label', () => {
   const node: NodeLike = {
-    apigroup: 'apps.open-cluster-management.io',
+    apigroup: 'helm.openshift.io',
     apiversion: 'v1',
     branch: 'main',
     chartPath: 'test/github/helmcharts/chart1',
@@ -297,14 +297,13 @@ describe('getNameWithoutChartRelease node for helmrelease no label', () => {
     created: '2020-07-07T00:11:41Z',
     kind: 'helmrelease',
     name: 'chart1-5a9ac',
-    namespace: 'git-sub-ns-helm',
-    selfLink: '/apis/apps.open-cluster-management.io/v1/namespaces/git-sub-ns-helm/helmreleases/chart1-5a9ac',
+    namespace: 'helm-release-ns',
+    selfLink: '/apis/helm.openshift.io/v1/namespaces/helm-release-ns/helmreleases/chart1-5a9ac',
     sourceType: 'git',
-    url: 'https://github.com/stolostron/multicloud-operators-subscription',
+    url: 'https://github.com/example/helm-releases',
     _clusterNamespace: 'sharingpenguin',
     _hostingDeployable: 'ch-git-helm/git-helm-chart1-1.1.1',
-    _hostingSubscription: 'git-sub-ns-helm/git-helm-sub',
-    _rbac: 'sharingpenguin_apps.open-cluster-management.io_helmreleases',
+    _rbac: 'sharingpenguin_helm.openshift.io_helmreleases',
     _uid: 'sharingpenguin/c1e81dd9-6c12-443c-9300-b8da955370dc',
   }
 
@@ -314,28 +313,6 @@ describe('getNameWithoutChartRelease node for helmrelease no label', () => {
         value: true,
       } as HelmReleaseDetector)
     ).toEqual('chart1-1.1.1')
-  })
-})
-
-describe('getNameWithoutChartRelease node for subscription, with label', () => {
-  const node: NodeLike = {
-    apigroup: 'apps.open-cluster-management.io',
-    apiversion: 'v1',
-    channel: 'ch-git-helm/git-helm',
-    cluster: 'local-cluster',
-    kind: 'subscription',
-    label: 'app=gbapp; release=app01',
-    name: 'git-helm-sub',
-    namespace: 'git-sub-ns-helm',
-    selfLink: '/apis/apps.open-cluster-management.io/v1/namespaces/git-sub-ns-helm/subscriptions/git-helm-sub',
-    status: 'Propagated',
-    _hubClusterResource: 'true',
-  }
-
-  it('getNameWithoutChartRelease helm release  no no label', () => {
-    expect(getNameWithoutChartRelease(node, 'git-helm-sub', { value: true } as HelmReleaseDetector)).toEqual(
-      'git-helm-sub'
-    )
   })
 })
 
@@ -593,7 +570,7 @@ describe('addNodeOCPRouteLocationForCluster no host spec', () => {
     type: 'route',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-deployment--deployment--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-deployment--deployment--mortgage-app-deploy',
 
     clusters: {
       specs: {
@@ -653,7 +630,7 @@ describe('addOCPRouteLocation spec no tls', () => {
     type: 'route',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-deployment--deployment--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-deployment--deployment--mortgage-app-deploy',
     clusters: {
       specs: {
         clusters: [
@@ -698,7 +675,7 @@ describe('addNodeOCPRouteLocationForCluster spec no route', () => {
     type: 'route',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
 
     specs: {
       routeModel: {
@@ -734,7 +711,7 @@ describe('addOCPRouteLocation spec with tls', () => {
     type: 'route',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
     specs: {
       routeModel: {
         'mortgage-app-deploy-possiblereptile': [
@@ -767,7 +744,7 @@ describe('addNodeOCPRouteLocationForCluster', () => {
     type: 'route',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
     specs: {
       routeModel: {
         'mortgage-app-deploy-possiblereptile': [
@@ -804,7 +781,7 @@ describe('addNodeOCPRouteLocationForCluster', () => {
     type: 'route',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
     specs: {
       routeModel: {
         'mortgage-app-deploy-possiblereptile': [
@@ -841,7 +818,7 @@ describe('addNodeOCPRouteLocationForCluster', () => {
     type: 'route',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
     clusters: {
       specs: {
         clusters: [
@@ -913,7 +890,7 @@ describe('addNodeOCPRouteLocationForCluster', () => {
     type: 'route',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
     clusters: {
       specs: {
         clusters: [
@@ -962,7 +939,7 @@ describe('addNodeOCPRouteLocationForCluster', () => {
     type: 'route',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-route--route--mortgage-app-deploy',
     clusters: {
       specs: {
         clusters: [
@@ -1041,7 +1018,7 @@ describe('addIngressNodeInfo 1', () => {
     type: 'ingress',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
     specs: {
       raw: {
         kind: 'Ingress',
@@ -1119,7 +1096,7 @@ describe('addIngressNodeInfo other node type', () => {
     type: 'ingress22',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
     specs: {
       raw: {
         metadata: {
@@ -1139,7 +1116,7 @@ describe('addNodeServiceLocation 1', () => {
     type: 'service',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
     specs: {
       serviceModel: {
         'mortgage-app-deploy-possiblereptile-default': [
@@ -1174,7 +1151,7 @@ describe('addNodeInfoPerCluster 1', () => {
     type: 'service',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
     specs: {
       serviceModel: {
         'mortgage-app-deploy-possiblereptile': [
@@ -1217,7 +1194,7 @@ describe('addNodeServiceLocationForCluster 1', () => {
     type: 'service',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
     specs: {
       serviceModel: {
         'mortgage-app-deploy-possiblereptile': [
@@ -1264,7 +1241,7 @@ describe('addNodeServiceLocationForCluster 1', () => {
     type: 'service',
     name: 'mortgage-app-deploy',
     namespace: 'default',
-    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-subscription-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
+    id: 'member--member--deployable--member--clusters--possiblereptile--default--mortgage-app-workload-mortgage-mortgage-app-deploy-service--service--mortgage-app-deploy',
     specs: {
       serviceModel: {
         'mortgage-app-deploy-possiblereptile': [
@@ -1416,457 +1393,6 @@ describe('parseApplicationNodeName', () => {
 
   it('returns id without parsing', () => {
     expect(parseApplicationNodeName('app-test')).toEqual('app-test')
-  })
-})
-
-describe('createEditLink subscriptionstatus', () => {
-  const node: NodeLike = {
-    name: 'feng-wordpress-subscription-1',
-    namespace: 'feng-wordpress',
-    type: 'subscription',
-    id: 'member--subscription--feng-wordpress--feng-wordpress-subscription-1',
-    uid: 'member--subscription--feng-wordpress--feng-wordpress-subscription-1',
-    specs: {
-      title: 'wordpress',
-      isDesign: true,
-      hasRules: false,
-      isPlaced: true,
-      raw: {
-        apiVersion: 'apps.open-cluster-management.io/v1',
-        kind: 'Subscription',
-        metadata: {
-          annotations: {
-            'open-cluster-management.io/user-group': 'c3lzdGVtOmNsdXN0ZXItYWRtaW5zLHN5c3RlbTphdXRoZW50aWNhdGVk',
-            'open-cluster-management.io/user-identity': 'a3ViZTphZG1pbg==',
-          },
-          creationTimestamp: '2023-04-18T15:43:49Z',
-          generation: 1,
-          labels: {
-            app: 'feng-wordpress',
-            'app.kubernetes.io/part-of': 'feng-wordpress',
-            'apps.open-cluster-management.io/reconcile-rate': 'medium',
-          },
-          name: 'feng-wordpress-subscription-1',
-          namespace: 'feng-wordpress',
-          resourceVersion: '4173353',
-          uid: '5a6ce590-c6ab-4131-befe-c494706834c8',
-        },
-        spec: {
-          channel: 'hchartsbitnamicom-bitnami-ns/hchartsbitnamicom-bitnami',
-          name: 'wordpress',
-          packageOverrides: [
-            {
-              packageAlias: 'wordpress',
-              packageName: 'wordpress',
-            },
-          ],
-          placement: {
-            placementRef: {
-              kind: 'Placement',
-              name: 'feng-wordpress-placement-1',
-            },
-          },
-        },
-        status: {
-          lastUpdateTime: '2023-04-18T15:43:52Z',
-          message: 'Active',
-          phase: 'Propagated',
-        },
-        posthooks: [],
-        prehooks: [],
-        channels: [
-          {
-            apiVersion: 'apps.open-cluster-management.io/v1',
-            kind: 'Channel',
-            metadata: {
-              annotations: {
-                'apps.open-cluster-management.io/reconcile-rate': 'medium',
-                'open-cluster-management.io/user-group': 'c3lzdGVtOmNsdXN0ZXItYWRtaW5zLHN5c3RlbTphdXRoZW50aWNhdGVk',
-                'open-cluster-management.io/user-identity': 'a3ViZTphZG1pbg==',
-              },
-              creationTimestamp: '2023-04-18T15:43:49Z',
-              generation: 1,
-              name: 'hchartsbitnamicom-bitnami',
-              namespace: 'hchartsbitnamicom-bitnami-ns',
-              resourceVersion: '4173223',
-              uid: '8f6a4116-6f7b-40d6-b2ca-ff8a5040a2a5',
-            },
-            spec: {
-              pathname: 'https://charts.bitnami.com/bitnami',
-              type: 'HelmRepo',
-            },
-          },
-        ],
-        decisions: [
-          {
-            apiVersion: 'cluster.open-cluster-management.io/v1beta1',
-            kind: 'PlacementDecision',
-            metadata: {
-              creationTimestamp: '2023-04-18T15:43:49Z',
-              generation: 1,
-              labels: {
-                'cluster.open-cluster-management.io/placement': 'feng-wordpress-placement-1',
-              },
-              name: 'feng-wordpress-placement-1-decision-1',
-              namespace: 'feng-wordpress',
-              ownerReferences: [
-                {
-                  apiVersion: 'cluster.open-cluster-management.io/v1beta1',
-                  blockOwnerDeletion: true,
-                  controller: true,
-                  kind: 'Placement',
-                  name: 'feng-wordpress-placement-1',
-                  uid: '08697165-c8d6-4d6d-a42d-3bcb47ccd106',
-                },
-              ],
-              resourceVersion: '9217370',
-              uid: 'd385dad4-1d60-40e6-9405-109f827982f7',
-            },
-            status: {
-              decisions: [
-                {
-                  clusterName: 'feng-managed',
-                  reason: '',
-                },
-                {
-                  clusterName: 'local-cluster',
-                  reason: '',
-                },
-              ],
-            },
-          },
-        ],
-        placement: [
-          {
-            apiVersion: 'cluster.open-cluster-management.io/v1beta1',
-            kind: 'Placement',
-            metadata: {
-              creationTimestamp: '2023-04-18T15:43:49Z',
-              generation: 1,
-              labels: {
-                app: 'feng-wordpress',
-              },
-              name: 'feng-wordpress-placement-1',
-              namespace: 'feng-wordpress',
-              resourceVersion: '9217374',
-              uid: '08697165-c8d6-4d6d-a42d-3bcb47ccd106',
-            },
-            spec: {
-              clusterSets: ['default'],
-              predicates: [
-                {
-                  requiredClusterSelector: {
-                    labelSelector: {},
-                  },
-                },
-              ],
-            },
-            status: {
-              conditions: [
-                {
-                  lastTransitionTime: '2023-04-18T15:43:49Z',
-                  message: 'Placement configurations check pass',
-                  reason: 'Succeedconfigured',
-                  status: 'False',
-                  type: 'PlacementMisconfigured',
-                },
-                {
-                  lastTransitionTime: '2023-04-25T13:38:36Z',
-                  message: 'All cluster decisions scheduled',
-                  reason: 'AllDecisionsScheduled',
-                  status: 'True',
-                  type: 'PlacementSatisfied',
-                },
-              ],
-              numberOfSelectedClusters: 2,
-            },
-          },
-        ],
-        report: {
-          apiVersion: 'apps.open-cluster-management.io/v1alpha1',
-          kind: 'SubscriptionReport',
-          metadata: {
-            creationTimestamp: '2023-04-18T15:43:51Z',
-            generation: 133,
-            labels: {
-              'apps.open-cluster-management.io/hosting-subscription': 'feng-wordpress.feng-wordpress-subscription-1',
-            },
-            name: 'feng-wordpress-subscription-1',
-            namespace: 'feng-wordpress',
-            ownerReferences: [
-              {
-                apiVersion: 'apps.open-cluster-management.io/v1',
-                blockOwnerDeletion: true,
-                controller: true,
-                kind: 'Subscription',
-                name: 'feng-wordpress-subscription-1',
-                uid: '5a6ce590-c6ab-4131-befe-c494706834c8',
-              },
-            ],
-            resourceVersion: '9226643',
-            uid: '309be373-4f53-422c-a43f-390287d164d9',
-          },
-          reportType: 'Application',
-          resources: [
-            {
-              apiVersion: '/v1',
-              kind: 'ServiceAccount',
-              name: 'wordpress-mariadb',
-              namespace: 'feng-wordpress',
-            },
-            {
-              apiVersion: '/v1',
-              kind: 'Secret',
-              name: 'wordpress-mariadb',
-              namespace: 'feng-wordpress',
-            },
-            {
-              apiVersion: '/v1',
-              kind: 'Secret',
-              name: 'wordpress',
-              namespace: 'feng-wordpress',
-            },
-            {
-              apiVersion: '/v1',
-              kind: 'ConfigMap',
-              name: 'wordpress-mariadb',
-              namespace: 'feng-wordpress',
-            },
-            {
-              apiVersion: '/v1',
-              kind: 'PersistentVolumeClaim',
-              name: 'wordpress',
-              namespace: 'feng-wordpress',
-            },
-            {
-              apiVersion: '/v1',
-              kind: 'Service',
-              name: 'wordpress-mariadb',
-              namespace: 'feng-wordpress',
-            },
-            {
-              apiVersion: '/v1',
-              kind: 'Service',
-              name: 'wordpress',
-              namespace: 'feng-wordpress',
-            },
-            {
-              apiVersion: 'apps/v1',
-              kind: 'Deployment',
-              name: 'wordpress',
-              namespace: 'feng-wordpress',
-            },
-            {
-              apiVersion: 'apps/v1',
-              kind: 'StatefulSet',
-              name: 'wordpress-mariadb',
-              namespace: 'feng-wordpress',
-            },
-          ],
-          results: [
-            {
-              result: 'failed',
-              source: 'local-cluster',
-              timestamp: {
-                nanos: 0,
-                seconds: 0,
-              },
-            },
-          ],
-          summary: {
-            clusters: '2',
-            deployed: '0',
-            failed: '1',
-            inProgress: '1',
-            propagationFailed: '0',
-          },
-        },
-      },
-      clustersNames: ['feng-managed', 'local-cluster'],
-      searchClusters: [
-        {
-          HubAcceptedManagedCluster: 'True',
-          ManagedClusterConditionAvailable: 'True',
-          ManagedClusterImportSucceeded: 'True',
-          ManagedClusterJoined: 'True',
-          _hubClusterResource: 'true',
-          _uid: 'cluster__local-cluster',
-          addon:
-            'application-manager=true; cert-policy-controller=true; cluster-proxy=true; config-policy-controller=true; governance-policy-framework=true; observability-controller=false; search-collector=false; work-manager=true',
-          apigroup: 'internal.open-cluster-management.io',
-          cluster: 'local-cluster',
-          consoleURL:
-            'https://console-openshift-console.apps.app-aws-central1-412-hub-n6kwd.dev11.red-chesterfield.com',
-          cpu: '24',
-          created: '2023-04-07T21:42:28Z',
-          kind: 'Cluster',
-          kind_plural: 'managedclusterinfos',
-          kubernetesVersion: 'v1.25.7+eab9cc9',
-          label:
-            'cloud=Amazon; cluster.open-cluster-management.io/clusterset=default; clusterID=ed841d92-934c-4a8e-8df7-3265bc16da1b; feature.open-cluster-management.io/addon-application-manager=available; feature.open-cluster-management.io/addon-cert-policy-controller=available; feature.open-cluster-management.io/addon-cluster-proxy=available; feature.open-cluster-management.io/addon-config-policy-controller=available; feature.open-cluster-management.io/addon-governance-policy-framework=available; feature.open-cluster-management.io/addon-hypershift-addon=available; feature.open-cluster-management.io/addon-work-manager=available; local-cluster=true; name=local-cluster; openshiftVersion=4.12.10; openshiftVersion-major=4; openshiftVersion-major-minor=4.12; velero.io/exclude-from-backup=true; vendor=OpenShift',
-          memory: '96432376Ki',
-          name: 'local-cluster',
-          nodes: '6',
-        },
-      ],
-      subscriptionModel: {
-        'feng-wordpress-subscription-1-local-local-cluster-feng-wordpress': [
-          {
-            _clusterNamespace: '',
-            _hostingSubscription: 'feng-wordpress/feng-wordpress-subscription-1',
-            _hubClusterResource: 'true',
-            _uid: 'local-cluster/3be89a94-4391-433a-99bb-9484fdd8d534',
-            apigroup: 'apps.open-cluster-management.io',
-            apiversion: 'v1',
-            channel: 'hchartsbitnamicom-bitnami-ns/hchartsbitnamicom-bitnami',
-            cluster: 'local-cluster',
-            created: '2023-04-18T15:43:51Z',
-            kind: 'Subscription',
-            kind_plural: 'subscriptions',
-            label:
-              'app=feng-wordpress; app.kubernetes.io/part-of=feng-wordpress; apps.open-cluster-management.io/reconcile-rate=medium',
-            localPlacement: 'true',
-            name: 'feng-wordpress-subscription-1-local',
-            namespace: 'feng-wordpress',
-            package: 'wordpress',
-            status: 'Subscribed',
-            timeWindow: 'none',
-          },
-        ],
-        'feng-wordpress-subscription-1-local-cluster-feng-wordpress': [
-          {
-            _clusterNamespace: '',
-            _hubClusterResource: 'true',
-            _uid: 'local-cluster/5a6ce590-c6ab-4131-befe-c494706834c8',
-            apigroup: 'apps.open-cluster-management.io',
-            apiversion: 'v1',
-            channel: 'hchartsbitnamicom-bitnami-ns/hchartsbitnamicom-bitnami',
-            cluster: 'local-cluster',
-            created: '2023-04-18T15:43:49Z',
-            kind: 'Subscription',
-            kind_plural: 'subscriptions',
-            label:
-              'app=feng-wordpress; app.kubernetes.io/part-of=feng-wordpress; apps.open-cluster-management.io/reconcile-rate=medium',
-            localPlacement: 'false',
-            name: 'feng-wordpress-subscription-1',
-            namespace: 'feng-wordpress',
-            package: 'wordpress',
-            status: 'Propagated',
-            timeWindow: 'none',
-          },
-        ],
-      },
-      pulse: 'red',
-      shapeType: 'subscription',
-    },
-    report: {
-      apiVersion: 'apps.open-cluster-management.io/v1alpha1',
-      kind: 'SubscriptionReport',
-      metadata: {
-        creationTimestamp: '2023-04-18T15:43:51Z',
-        generation: 133,
-        labels: {
-          'apps.open-cluster-management.io/hosting-subscription': 'feng-wordpress.feng-wordpress-subscription-1',
-        },
-        name: 'feng-wordpress-subscription-1',
-        namespace: 'feng-wordpress',
-        ownerReferences: [
-          {
-            apiVersion: 'apps.open-cluster-management.io/v1',
-            blockOwnerDeletion: true,
-            controller: true,
-            kind: 'Subscription',
-            name: 'feng-wordpress-subscription-1',
-            uid: '5a6ce590-c6ab-4131-befe-c494706834c8',
-          },
-        ],
-        resourceVersion: '9226643',
-        uid: '309be373-4f53-422c-a43f-390287d164d9',
-      },
-      reportType: 'Application',
-      resources: [
-        {
-          apiVersion: '/v1',
-          kind: 'ServiceAccount',
-          name: 'wordpress-mariadb',
-          namespace: 'feng-wordpress',
-        },
-        {
-          apiVersion: '/v1',
-          kind: 'Secret',
-          name: 'wordpress-mariadb',
-          namespace: 'feng-wordpress',
-        },
-        {
-          apiVersion: '/v1',
-          kind: 'Secret',
-          name: 'wordpress',
-          namespace: 'feng-wordpress',
-        },
-        {
-          apiVersion: '/v1',
-          kind: 'ConfigMap',
-          name: 'wordpress-mariadb',
-          namespace: 'feng-wordpress',
-        },
-        {
-          apiVersion: '/v1',
-          kind: 'PersistentVolumeClaim',
-          name: 'wordpress',
-          namespace: 'feng-wordpress',
-        },
-        {
-          apiVersion: '/v1',
-          kind: 'Service',
-          name: 'wordpress-mariadb',
-          namespace: 'feng-wordpress',
-        },
-        {
-          apiVersion: '/v1',
-          kind: 'Service',
-          name: 'wordpress',
-          namespace: 'feng-wordpress',
-        },
-        {
-          apiVersion: 'apps/v1',
-          kind: 'Deployment',
-          name: 'wordpress',
-          namespace: 'feng-wordpress',
-        },
-        {
-          apiVersion: 'apps/v1',
-          kind: 'StatefulSet',
-          name: 'wordpress-mariadb',
-          namespace: 'feng-wordpress',
-        },
-      ],
-      results: [
-        {
-          result: 'failed',
-          source: 'local-cluster',
-          timestamp: {
-            nanos: 0,
-            seconds: 0,
-          },
-        },
-      ],
-      summary: {
-        clusters: '2',
-        deployed: '0',
-        failed: '1',
-        inProgress: '1',
-        propagationFailed: '0',
-      },
-    },
-  }
-  const kind = 'SubscriptionStatus'
-  const cluster = 'local-cluster'
-  const apiversion = 'apps.open-cluster-management.io/v1alpha1'
-
-  it('returns subscriptionstatus link', () => {
-    expect(createEditLink(node, 'local-cluster', kind, cluster, apiversion)).toEqual(
-      '/multicloud/search/resources/yaml?apiversion=apps.open-cluster-management.io%2Fv1alpha1&cluster=local-cluster&kind=SubscriptionStatus&name=feng-wordpress-subscription-1&namespace=feng-wordpress'
-    )
   })
 })
 
