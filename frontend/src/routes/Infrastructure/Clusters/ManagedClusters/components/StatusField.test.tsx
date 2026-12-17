@@ -5,7 +5,7 @@ import { axe } from 'jest-axe'
 import { MemoryRouter } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
 import { ansibleJobState, ansibleWorkflowState, configMapsState } from '../../../../../atoms'
-import { clickByText, waitForText, clickElement } from '~/lib/test-util'
+import { clickByText, waitForText, clickElement, hoverElement } from '~/lib/test-util'
 import { Cluster, ClusterStatus } from '../../../../../resources/utils'
 import {
   type AnsibleJob,
@@ -14,6 +14,8 @@ import {
   type AnsibleWorkflow,
   AnsibleWorkflowKind,
 } from '~/resources'
+import { PluginContext } from '../../../../../lib/PluginContext'
+import { mockOpenShiftConsoleConfigMap } from '../../../../../lib/test-metadata'
 import { StatusField } from './StatusField'
 
 const cluster: Cluster = {
@@ -164,5 +166,85 @@ describe('StatusField ansible hooks', () => {
     await clickByText('View logs')
     expect(window.open).toHaveBeenCalledWith('/#/jobs/workflow/post')
     expect(await axe(container)).toHaveNoViolations()
+  })
+})
+
+describe('HiveViewLogsLink (ACM-49555)', () => {
+  const destroyingCluster: Cluster = {
+    ...cluster,
+    status: ClusterStatus.destroying,
+    isHypershift: false,
+    isHive: true,
+    provider: undefined,
+  }
+
+  const mockPod = {
+    apiVersion: 'v1',
+    kind: 'Pod',
+    metadata: {
+      name: 'test-cluster-uninstall-abc',
+      namespace: 'clusterName',
+      creationTimestamp: '2026-01-01T00:00:00Z',
+    },
+  }
+
+  function renderWithK8sWatch(watchReturn: [unknown, boolean, unknown]) {
+    const mockUseK8sWatchResource = jest.fn().mockReturnValue(watchReturn)
+    const pluginValue = {
+      ocpApi: {
+        useK8sWatchResource: mockUseK8sWatchResource,
+        Timestamp: () => null,
+      },
+      acmExtensions: {},
+      dataContext: {},
+    }
+    return render(
+      <PluginContext.Provider value={pluginValue as any}>
+        <StateProvider
+          initializeStore={(store) => {
+            store.set(configMapsState, [mockOpenShiftConsoleConfigMap])
+            store.set(ansibleJobState, [])
+          }}
+        >
+          <MemoryRouter>
+            <StatusField cluster={destroyingCluster} />
+          </MemoryRouter>
+        </StateProvider>
+      </PluginContext.Provider>
+    )
+  }
+
+  it('enables View logs when deprovision pod exists', async () => {
+    window.open = jest.fn()
+    renderWithK8sWatch([[mockPod], true, undefined])
+    await waitForText('Destroying')
+    await clickElement(screen.getByText('Destroying'))
+    await waitForText('View logs')
+    const button = screen.getByText('View logs').closest('button')
+    expect(button).not.toBeDisabled()
+    await clickByText('View logs')
+    expect(window.open).toHaveBeenCalledWith(
+      `${mockOpenShiftConsoleConfigMap.data!.consoleURL}/k8s/ns/clusterName/pods/test-cluster-uninstall-abc/logs`
+    )
+  })
+
+  it('disables View logs with tooltip when no pod exists (ACM-49555)', async () => {
+    renderWithK8sWatch([[], true, undefined])
+    await waitForText('Destroying')
+    await clickElement(screen.getByText('Destroying'))
+    await waitForText('View logs')
+    const button = screen.getByText('View logs').closest('button')!
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await hoverElement(button)
+    await waitForText('No logs available')
+  })
+
+  it('disables View logs while loading even when pods are returned', async () => {
+    renderWithK8sWatch([[mockPod], false, undefined])
+    await waitForText('Destroying')
+    await clickElement(screen.getByText('Destroying'))
+    await waitForText('View logs')
+    const button = screen.getByText('View logs').closest('button')
+    expect(button).toHaveAttribute('aria-disabled', 'true')
   })
 })
