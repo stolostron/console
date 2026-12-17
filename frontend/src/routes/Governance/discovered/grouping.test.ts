@@ -1,6 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { Channel, HelmRelease, Subscription } from '../../../resources'
-import { parseDiscoveredPolicies, resolveSource, getSourceText, parseStringMap } from '../common/util'
+import { parseDiscoveredPolicies } from '../common/util'
 import { grouping } from './grouping'
 
 const helmRelease: HelmRelease[] = [
@@ -257,9 +257,7 @@ describe('grouping function test', () => {
     ['External', mockSearchResults[2], 'External'],
     ['Policy with namespace and name', mockSearchResults[3], 'Policy'],
   ])('%s', (_name, policy, expected) => {
-    expect(
-      getPolicySource(policy, helmRelease, channels, subscriptions, resolveSource, getSourceText, parseStringMap).type
-    ).toEqual(expected)
+    expect(getPolicySource(policy, helmRelease, channels, subscriptions).type).toEqual(expected)
   })
 })
 
@@ -267,16 +265,7 @@ describe('OnMessage test', () => {
   const createMessage = grouping().createMessage
 
   test('OnMessage should create result properly', () => {
-    const result = createMessage(
-      { searchResult: [{ items: mockSearchResults }] },
-      helmRelease,
-      channels,
-      subscriptions,
-      resolveSource.toString(),
-      getSourceText.toString(),
-      parseStringMap.toString(),
-      parseDiscoveredPolicies.toString()
-    )
+    const result = createMessage({ searchResult: [{ items: mockSearchResults }] }, helmRelease, channels, subscriptions)
     expect(result.policyItems).toEqual([
       {
         id: 'check-policy-reportsConfigurationPolicypolicy.open-cluster-management.io',
@@ -407,16 +396,7 @@ describe('OnMessage test', () => {
   })
 
   test('OnMessage with empty search results', () => {
-    const result = createMessage(
-      { searchResult: [{ items: [] }] },
-      helmRelease,
-      channels,
-      subscriptions,
-      resolveSource.toString(),
-      getSourceText.toString(),
-      parseStringMap.toString(),
-      parseDiscoveredPolicies.toString()
-    )
+    const result = createMessage({ searchResult: [{ items: [] }] }, helmRelease, channels, subscriptions)
     expect(result.policyItems).toEqual([])
   })
 
@@ -463,16 +443,7 @@ describe('OnMessage test', () => {
         validationActions: 'deny; audit',
       },
     ]
-    const result = createMessage(
-      { searchResult: [{ items: mock }] },
-      helmRelease,
-      channels,
-      subscriptions,
-      resolveSource.toString(),
-      getSourceText.toString(),
-      parseStringMap.toString(),
-      parseDiscoveredPolicies.toString()
-    )
+    const result = createMessage({ searchResult: [{ items: mock }] }, helmRelease, channels, subscriptions)
     expect(result.policyItems).toEqual([
       {
         id: 'machine-configuration-guards-bindingValidatingAdmissionPolicyBindingadmissionregistration.k8s.io',
@@ -678,11 +649,7 @@ describe('OnMessage test', () => {
       { searchResult: [{ items: mock, related: [{ kind: 'PolicyReport', items: relatedMock }] }] },
       helmRelease,
       channels,
-      subscriptions,
-      resolveSource.toString(),
-      getSourceText.toString(),
-      parseStringMap.toString(),
-      parseDiscoveredPolicies.toString()
+      subscriptions
     )
     expect(result.policyItems).toEqual([
       {
@@ -812,22 +779,18 @@ describe('OnMessage test', () => {
       },
       helmRelease,
       channels,
-      subscriptions,
-      resolveSource.toString(),
-      getSourceText.toString(),
-      parseStringMap.toString(),
-      parseDiscoveredPolicies.toString()
+      subscriptions
     )
 
     expect(result.policyItems).toHaveLength(2)
 
-    const validatingPolicy = result.policyItems.find((p: any) => p.kind === 'ValidatingPolicy')
+    const validatingPolicy = result.policyItems.find((p) => p.kind === 'ValidatingPolicy')!
     expect(validatingPolicy).toBeDefined()
     expect(validatingPolicy.apigroup).toBe('policies.kyverno.io')
     expect(validatingPolicy.responseAction).toBe('Audit')
     expect(validatingPolicy.policies[0].totalViolations).toBe(3)
 
-    const namespacedPolicy = result.policyItems.find((p: any) => p.kind === 'NamespacedValidatingPolicy')
+    const namespacedPolicy = result.policyItems.find((p) => p.kind === 'NamespacedValidatingPolicy')!
     expect(namespacedPolicy).toBeDefined()
     expect(namespacedPolicy.apigroup).toBe('policies.kyverno.io')
     expect(namespacedPolicy.responseAction).toBe('Deny')
@@ -928,11 +891,7 @@ describe('OnMessage test', () => {
       },
       helmRelease,
       channels,
-      subscriptions,
-      resolveSource.toString(),
-      getSourceText.toString(),
-      parseStringMap.toString(),
-      parseDiscoveredPolicies.toString()
+      subscriptions
     )
     expect(result.policyItems).toEqual([
       {
