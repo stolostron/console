@@ -11,11 +11,9 @@ import { grouping } from './grouping'
 import type {
   DiscoveredPoliciesResult,
   DiscoveredPoliciesWorkerPayload,
-  DiscoveredPolicyItem,
   DiscoveredPolicyTableItem,
-  ISourceType,
 } from './discoveredPolicyTypes'
-export type { DiscoveredPolicyItem, DiscoveredPolicyTableItem, ISourceType }
+export type { DiscoveredPolicyItem, DiscoveredPolicyTableItem, ISourceType } from './discoveredPolicyTypes'
 
 // If id (`policyName` + `policyKind` + `apiGroup`) exists, it returns a filtered `DiscoveredPolicyTable` based on `clusterName`.
 export function useFetchPolicies(policyName?: string, policyKind?: string, apiGroup?: string) {

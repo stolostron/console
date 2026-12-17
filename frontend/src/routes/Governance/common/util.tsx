@@ -31,8 +31,8 @@ import { AcmEmptyState, IAlertContext } from '../../../ui-components'
 import ResourceLabels from '../../Applications/components/ResourceLabels'
 import { DiscoveredPolicyItem, DiscoveredPolicyTableItem } from '../discovered/useFetchPolicies'
 import { PolicyTableItem } from '../policies/Policies'
-import { getSourceText, parseDiscoveredPolicies, parseStringMap, resolveSource } from './discoveredPolicyUtils'
-export { getSourceText, parseDiscoveredPolicies, parseStringMap, resolveSource }
+import { getSourceText, parseStringMap, resolveSource } from './discoveredPolicyUtils'
+export { getSourceText, parseDiscoveredPolicies, parseStringMap, resolveSource } from './discoveredPolicyUtils'
 export interface PolicyCompliance {
   policyName: string
   policyNamespace: string
