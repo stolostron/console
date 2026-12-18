@@ -50,7 +50,7 @@ describe('useFetchApplicationLabels', () => {
   it('processes non-OCP resources using metadata.labels', () => {
     const nonOCP: IResource[] = [
       {
-        apiVersion: 'app.k8s.io/v1beta1',
+        apiVersion: 'argoproj.io/v1alpha1',
         kind: 'Application',
         metadata: { name: 'app-0', namespace: 'ns-0' },
       },

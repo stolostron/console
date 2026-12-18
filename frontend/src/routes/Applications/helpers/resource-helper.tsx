@@ -6,15 +6,12 @@ import queryString from 'query-string'
 import { generatePath, Link } from 'react-router'
 import { NavigationPath } from '../../../NavigationPath'
 import {
-  Application,
-  ApplicationDefinition,
   ApplicationSet,
   ApplicationSetApiVersion,
   ApplicationSetKind,
   ArgoApplication,
   ArgoApplicationApiVersion,
   ArgoApplicationKind,
-  Channel,
   CronJobKind,
   DaemonSetKind,
   DeploymentConfigKind,
@@ -22,22 +19,14 @@ import {
   IResource,
   IResourceDefinition,
   JobKind,
-  Placement,
-  PlacementKind,
   StatefulSetKind,
-  Subscription,
-  SubscriptionApiVersion,
-  SubscriptionKind,
 } from '../../../resources'
 import { Cluster } from '../../../resources/utils'
 import { getArgoDestinationCluster } from '../ApplicationDetails/ApplicationTopology/model/topologyArgo'
-import { getSubscriptionAnnotations, isLocalSubscription } from './subscriptions'
 import AcmTimestamp from '../../../lib/AcmTimestamp'
 import { APPLICATION_SET_GITOPS_MODEL_ANNOTATION } from '~/resources/application-set'
 
-export const CHANNEL_TYPES = ['git', 'helmrepo', 'namespace', 'objectbucket']
-export const hostingSubAnnotationStr = 'apps.open-cluster-management.io/hosting-subscription'
-const hostingDeployableAnnotationStr = 'apps.open-cluster-management.io/hosting-deployable'
+export const APPLICATION_SOURCE_TYPES = ['git', 'helmrepo']
 
 export function isArgoApp(item: IResource) {
   return item.apiVersion === ArgoApplicationApiVersion && item.kind === ArgoApplicationKind
@@ -55,10 +44,6 @@ export function isResourceTypeOf(resource: IResource, resourceType: IResourceDef
   } else {
     return resource.apiVersion === resourceType.apiVersion && resource.kind === resourceType.kind
   }
-}
-
-export function getSubscriptionsFromAnnotation(app: IResource) {
-  return getSubscriptionAnnotations(app) as string[]
 }
 
 export type ClusterCount = {
@@ -208,24 +193,12 @@ export function getClusterCountSearchLink(resource: IResource, clusterCount: Clu
   ) {
     return undefined
   }
-  return getSearchLink(
-    isResourceTypeOf(resource, ApplicationDefinition)
-      ? {
-          properties: {
-            apigroup: 'app.k8s.io',
-            kind: 'application',
-            name: resource.metadata?.name,
-            namespace: resource.metadata?.namespace,
-          },
-          showRelated: 'cluster',
-        }
-      : {
-          properties: {
-            name: clusterList,
-            kind: 'cluster',
-          },
-        }
-  )
+  return getSearchLink({
+    properties: {
+      name: clusterList,
+      kind: 'cluster',
+    },
+  })
 }
 
 export function getClusterCountField(
@@ -312,166 +285,4 @@ export const getEditLink = (params: {
     kind,
     apiversion,
   })}`
-}
-
-export const getAppChildResources = (
-  app: IResource,
-  applications: Application[],
-  subscriptions: Subscription[],
-  placements: Placement[],
-  channels: Channel[],
-  hubClusterName: string
-) => {
-  const subAnnotationArray = getSubscriptionsFromAnnotation(app)
-  const removableSubs: any[] = []
-  const children: any[] = []
-  const sharedChildren: any[] = []
-  const rules: any[] = []
-
-  for (const sa of subAnnotationArray) {
-    const siblingApps: string[] = []
-    const subChildResources: string[] = []
-    if (isLocalSubscription(sa, subAnnotationArray)) {
-      // skip local sub
-      continue
-    }
-    const subDetails = sa.split('/')
-
-    // Find apps sharing the same sub
-    applications.forEach((item) => {
-      if (item.metadata.uid !== app.metadata?.uid && item.metadata.namespace === app.metadata?.namespace) {
-        if (item.metadata.name && getSubscriptionsFromAnnotation(item).find((sub) => sub === sa)) {
-          siblingApps.push(item.metadata.name)
-        }
-        const appHostingSubAnnotation = getAnnotation(item, hostingSubAnnotationStr)
-
-        if (appHostingSubAnnotation && appHostingSubAnnotation.indexOf(sa) > -1) {
-          subChildResources.push(`${item.metadata.name} [${item.kind}]`)
-        }
-      }
-    })
-
-    // Find current sub and subs deployed by this sub
-    let currentSub: IResource | undefined = undefined
-    subscriptions.forEach((item) => {
-      if (
-        item.metadata.name !== subDetails[1] ||
-        (item.metadata.name === subDetails[1] && item.metadata.namespace !== subDetails[0])
-      ) {
-        const subHostingSubAnnotation = getAnnotation(item, hostingSubAnnotationStr)
-        const subHostingDeployableAnnotation = getAnnotation(item, hostingDeployableAnnotationStr)
-
-        if (
-          subHostingSubAnnotation &&
-          subHostingSubAnnotation.indexOf(sa) > -1 &&
-          !(subHostingDeployableAnnotation && subHostingDeployableAnnotation.startsWith(hubClusterName))
-        ) {
-          subChildResources.push(`${item.metadata.name} [${item.kind}]`)
-        }
-      } else if (item.metadata.name === subDetails[1] && item.metadata.namespace === subDetails[0]) {
-        currentSub = item
-      }
-    })
-
-    // Find placements referenced/deployed by this sub
-    let subWithPlacement
-    const referencedPlacement = currentSub ? (currentSub as Subscription).spec.placement?.placementRef : undefined
-    const targetPlacements = referencedPlacement?.kind === PlacementKind ? placements : []
-    targetPlacements?.forEach((item) => {
-      if (
-        referencedPlacement &&
-        referencedPlacement.name === item.metadata.name &&
-        currentSub?.metadata?.namespace === item.metadata.namespace
-      ) {
-        subWithPlacement = { ...currentSub, rule: item }
-      }
-      const prHostingSubAnnotation = getAnnotation(item, hostingSubAnnotationStr)
-
-      if (prHostingSubAnnotation && prHostingSubAnnotation.indexOf(sa) > -1) {
-        subChildResources.push(`${item.metadata.name} [${item.kind}]`)
-      }
-    })
-
-    // Find channels deployed by this sub
-    channels.forEach((item) => {
-      const channelHostingSubAnnotation = getAnnotation(item, hostingSubAnnotationStr)
-
-      if (channelHostingSubAnnotation && channelHostingSubAnnotation === sa) {
-        subChildResources.push(`${item.metadata.name} [${item.kind}]`)
-      }
-    })
-
-    if (siblingApps.length === 0) {
-      removableSubs.push(subWithPlacement || currentSub)
-      children.push({
-        id: `subscriptions-${subDetails[0]}-${subDetails[1]}`,
-        name: subDetails[1],
-        namespace: subDetails[0],
-        kind: SubscriptionKind,
-        apiVersion: SubscriptionApiVersion,
-        label: `${subDetails[1]} [${SubscriptionKind}]`,
-        subChildResources: subChildResources,
-      })
-    } else {
-      sharedChildren.push({
-        id: `subscriptions-${subDetails[0]}-${subDetails[1]}`,
-        label: `${subDetails[1]} [${SubscriptionKind}]`,
-        siblingApps: siblingApps,
-      })
-    }
-  }
-
-  removableSubs.forEach((sub) => {
-    const prName = sub.rule?.metadata.name
-    const prNamespace = sub.rule?.metadata.namespace
-    if (prName) {
-      rules.push({
-        id: `rules-${prNamespace}-${prName}`,
-        name: prName,
-        namespace: prNamespace,
-        kind: sub.rule.kind,
-        apiVersion: sub.rule.apiVersion,
-        label: `${prName} [${sub.rule.kind}]`,
-      })
-    }
-  })
-
-  // Find subs sharing the PR
-  rules.forEach((rule) => {
-    const siblingSubs: string[] = []
-    for (const sub of subscriptions) {
-      const item = sub
-      const subHostingDeployableAnnotation = getAnnotation(item, hostingDeployableAnnotationStr)
-
-      if (subHostingDeployableAnnotation && subHostingDeployableAnnotation.startsWith(hubClusterName)) {
-        continue
-      }
-
-      const foundSub = removableSubs.find((sub) => sub.metadata.uid === item.metadata.uid)
-      if (
-        foundSub === undefined &&
-        item.spec.placement?.placementRef?.name === rule.name &&
-        item.metadata.namespace === rule.namespace &&
-        item.metadata.name
-      ) {
-        siblingSubs.push(item.metadata.name)
-      }
-    }
-
-    if (siblingSubs.length === 0) {
-      children.push(rule)
-    } else {
-      sharedChildren.push({
-        id: rule.id,
-        label: rule.label,
-        siblingSubs: siblingSubs,
-      })
-    }
-  })
-
-  return [children.sort((a, b) => a.label.localeCompare(b.label)), sharedChildren]
-}
-
-export function getAnnotation(resource: IResource, annotationString: string) {
-  return resource.metadata?.annotations !== undefined ? resource.metadata?.annotations[annotationString] : undefined
 }

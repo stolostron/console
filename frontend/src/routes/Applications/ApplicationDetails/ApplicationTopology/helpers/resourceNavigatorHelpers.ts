@@ -40,8 +40,6 @@ export function pulseToDrawerIcon(pulse: PulseColor | undefined): string {
       return 'failure'
     case 'yellow':
       return 'warning'
-    case 'blocked':
-      return 'blocked'
     case undefined:
     case 'orange':
     default:
@@ -93,8 +91,6 @@ export function navigatorPulseSortIndex(pulse?: PulseColor): number {
       return 1
     case 'green':
       return 2
-    case 'blocked':
-      return 3
     case 'orange':
       return 4
     default:

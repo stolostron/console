@@ -666,7 +666,7 @@ export function CreateGlobalSearchDetailsLink(props: { item: any }) {
 export function CreateApplicationTopologyLink(props: Readonly<{ item: any; t: TFunction }>) {
   const { item, t } = props
   const allClusters = useAllClusters(true)
-  if (item?.apiversion && item?.apigroup) {
+  if (item?.kind === 'Application' && item?.apiversion && item?.apigroup === 'argoproj.io') {
     const apiversion = encodeURIComponent(`${item.kind}.${item.apigroup}`.toLowerCase())
     const link = {
       pathname: generatePath(NavigationPath.applicationTopology, { name: item.name, namespace: item.namespace }),

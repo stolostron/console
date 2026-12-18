@@ -39,9 +39,6 @@ export const getQueryStringForResource = (
 
   if (resourcename) {
     switch (resourcename) {
-      case 'Subscription':
-        resource = 'kind:Subscription '
-        break
       case 'Application':
         resource = 'kind:Application'
         break
@@ -70,7 +67,6 @@ export const getClusterName = (nodeId: string | undefined, hubClusterName?: stri
 // Add a synthetic "clusters" node under a parent and link them
 export const addClusters = (
   parentId: string,
-  subscription: Record<string, unknown> | undefined,
   source: string,
   clusterNames: string[],
   managedClusters: ManagedCluster[],
@@ -80,15 +76,7 @@ export const addClusters = (
 ): string => {
   // create element if not already created
   const sortedClusterNames = [...clusterNames].sort((a, b) => a.localeCompare(b))
-  let clusterId = 'member--clusters'
-  // do not use this for the id for argo app, we only know about one app here
-  if (subscription) {
-    const cns = sortedClusterNames.join('--')
-    const sub = (subscription as any)?.metadata?.name as string | undefined
-    clusterId = `member--clusters--${cns}--${sub}`
-  } else {
-    clusterId = 'member--clusters--'
-  }
+  const clusterId = 'member--clusters--'
   const topoClusterNode = topology ? topology.nodes.find((node) => node.id === 'member--clusters') : undefined
   // filter clusters to only include those in the clusterNames array provided by toolbar
   const clusters = deepClone(
@@ -107,7 +95,6 @@ export const addClusters = (
     uid: clusterId,
     specs: {
       title: source,
-      subscription,
       resourceCount: clusterNames.length,
       clustersNames: clusterNames,
       clusters,
@@ -127,12 +114,9 @@ export const addClusters = (
 
 // Collects info needed to query Search for related kinds from the visible nodes
 export const getApplicationData = (nodes: TopologyNode[] | undefined, hubClusterName: string): ApplicationData => {
-  let subscriptionName = ''
-  let nbOfSubscriptions = 0
   let resourceMustHavePods = false
   const nodeTypes: string[] = []
   const result: ApplicationData = {
-    subscription: null,
     relatedKinds: [],
   }
   let isArgoApp = false
@@ -168,18 +152,12 @@ export const getApplicationData = (nodes: TopologyNode[] | undefined, hubCluster
       // request pods when asking for related resources, this resource can have pods
       resourceMustHavePods = true
     }
-    if (nodeType === 'subscription') {
-      subscriptionName = (node.name ?? '') as string
-      nbOfSubscriptions = nbOfSubscriptions + 1
-    }
   })
 
   if (resourceMustHavePods) {
     nodeTypes.push('Pod')
   }
 
-  // if only one subscription, ask for resources only related to that subscription
-  result.subscription = nbOfSubscriptions === 1 ? subscriptionName : null
   // ask only for these type of resources since only those are displayed
   result.relatedKinds = [...new Set(nodeTypes)]
 

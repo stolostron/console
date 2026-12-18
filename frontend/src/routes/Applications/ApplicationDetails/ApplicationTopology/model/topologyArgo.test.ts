@@ -103,14 +103,10 @@ const result1: ArgoTopologyResult = {
       name: 'feng-argo-hello',
       namespace: 'openshift-gitops',
       specs: {
-        activeChannel: undefined,
-        allChannels: [],
         allClusters: {
           isLocal: true,
           remoteCount: 0,
         },
-        allSubscriptions: [],
-        channels: undefined,
         clusterNames: ['local-cluster'],
         isDesign: true,
         raw: {
@@ -343,7 +339,6 @@ const result1: ArgoTopologyResult = {
         clustersNames: ['local-cluster'],
         resourceCount: 1,
         sortedClusterNames: ['local-cluster'],
-        subscription: undefined,
         targetNamespaces: undefined,
         title: 'helloworld',
       },
@@ -558,14 +553,10 @@ const result2: ArgoTopologyResult = {
       name: 'feng-argo-hello',
       namespace: 'openshift-gitops',
       specs: {
-        activeChannel: undefined,
-        allChannels: [],
         allClusters: {
           isLocal: false,
           remoteCount: 1,
         },
-        allSubscriptions: [],
-        channels: undefined,
         clusterNames: ['feng-hs-import'],
         isDesign: true,
         raw: {
@@ -797,7 +788,6 @@ const result2: ArgoTopologyResult = {
         clustersNames: ['feng-hs-import'],
         resourceCount: 1,
         sortedClusterNames: ['feng-hs-import'],
-        subscription: undefined,
         targetNamespaces: undefined,
         title: 'helloworld',
       },
@@ -1318,8 +1308,6 @@ const argoData: ArgoTopologyData = {
               },
             },
           },
-          allSubscriptions: [],
-          allChannels: [],
           allClusters: {
             isLocal: true,
             remoteCount: 0,
@@ -1361,7 +1349,6 @@ const argoData: ArgoTopologyData = {
         uid: 'member--clusters--',
         specs: {
           title: 'helloworld',
-          subscription: null,
           resourceCount: 1,
           clustersNames: ['local-cluster'],
           clusters: [
@@ -2433,8 +2420,6 @@ const argoData2: ArgoTopologyData = {
               },
             },
           },
-          allSubscriptions: [],
-          allChannels: [],
           allClusters: {
             isLocal: true,
             remoteCount: 0,
@@ -2476,7 +2461,6 @@ const argoData2: ArgoTopologyData = {
         uid: 'member--clusters--',
         specs: {
           title: 'helloworld',
-          subscription: null,
           resourceCount: 1,
           clustersNames: ['local-cluster'],
           clusters: [

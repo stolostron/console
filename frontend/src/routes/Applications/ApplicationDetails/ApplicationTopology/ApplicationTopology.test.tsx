@@ -172,9 +172,7 @@ function renderTopology(contextOverrides: Record<string, unknown> = {}) {
       refreshTime: 1,
       application: { metadata: { name: 'test-appset', namespace: 'openshift-gitops', uid: 'uid-1' } },
       topology: { hubClusterName: 'local-cluster', nodes: [], links: [] },
-      statuses: { subscriptions: {} },
     },
-    channelControl: { allChannels: [], activeChannel: undefined, setActiveChannel: jest.fn() },
     toolbarControl: {
       activeClusters: [],
       setActiveClusters: jest.fn(),

@@ -7,22 +7,13 @@ let searchFailureCount = 0
 let searchErrorCount = 0
 
 /**
- * Parse a search bar string into keywords, filters, and inferred related kinds.
+ * Parse a search bar string into keywords and filters.
  * - Keywords are whitespace-separated tokens without a ':' character.
  * - Filters are tokens of the form "property:val1,val2".
  * - Operator-like values (e.g., '=', '>=') as the first value are filtered out.
  */
 export const convertStringToQuery = (searchText: string): SearchQuery => {
-  let relatedKinds: string[] = []
-  const normalized = searchText.toLowerCase()
-
-  if (normalized.indexOf('kind:subscription') >= 0) {
-    relatedKinds = ['Placement', 'Deployable', 'Application', 'Subscription', 'Channel']
-  } else if (normalized.indexOf('kind:channel') >= 0) {
-    relatedKinds = ['Subscription']
-  } else if (normalized.indexOf('kind:placement') >= 0) {
-    relatedKinds = ['Subscription']
-  }
+  const relatedKinds: string[] = []
 
   const searchTokens = searchText.split(' ')
   const keywords = searchTokens.filter((token) => token !== '' && token.indexOf(':') < 0)

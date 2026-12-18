@@ -20,21 +20,16 @@ import { getPlacementsForApplicationSet, PlacementLinkList } from '~/routes/Infr
 import { useLocalHubName } from '../../../../hooks/use-local-hub'
 import { useTranslation } from '../../../../lib/acm-i18next'
 import AcmTimestamp from '../../../../lib/AcmTimestamp'
-import { canUser, getAuthorizedNamespaces, rbacCreate } from '../../../../lib/rbac-util'
+import { canUser } from '../../../../lib/rbac-util'
 
 import {
-  Application,
-  ApplicationKind,
   ApplicationSet,
   ApplicationSetDefinition,
   ArgoApplication,
   ArgoApplicationDefinition,
-  Channel,
+  ArgoApplicationKind,
   IResource,
-  Subscription,
-  SubscriptionDefinition,
 } from '../../../../resources'
-import { useSharedValue, useSharedAtoms } from '../../../../shared-atoms'
 import {
   AcmActionGroup,
   AcmButton,
@@ -46,8 +41,6 @@ import {
 import LabelWithPopover from '../../components/LabelWithPopover'
 import ResourceLabels from '../../components/ResourceLabels'
 import { ISyncArgoCDModalProps, SyncArgoCDModal } from '../../components/SyncArgoCDModal'
-import { ISyncResourceModalProps, SyncResourceModal } from '../../components/SyncResourceModal'
-import { TimeWindowLabels } from '../../components/TimeWindowLabels'
 import '../../css/ApplicationDetails.css'
 import {
   getClusterCount,
@@ -62,28 +55,17 @@ import { DrawerShapes } from '../ApplicationTopology/components/DrawerShapes'
 import { isSearchAvailable } from '../ApplicationTopology/helpers/search-helper'
 import { buildDiagramElements } from '../ApplicationTopology/model/topology'
 import { getNestedProperty } from '../ApplicationTopology/utils'
-import { REQUEST_STATUS } from './actions'
 
 const clusterResourceStatusText = (t: TFunction) => t('Cluster resource status')
-const clusterResourceStatusTooltipSubscription = (t: TFunction) =>
-  t('Status represents the subscription selection within Resource topology.')
 const clusterResourceStatusTooltipOther = (t: TFunction) => t('Status of resources within the topology.')
 
 export function ApplicationDetailsPageContent() {
   const { applicationData } = useApplicationDetailsContext()
   const { t } = useTranslation()
-  const { channelsState, namespacesState, subscriptionsState } = useSharedAtoms()
-  const channels = useSharedValue(channelsState)
-  const subscriptions = useSharedValue(subscriptionsState)
-  const namespaces = useSharedValue(namespacesState)
   const localCluster = useLocalHubName()
-  const [modalProps, setModalProps] = useState<ISyncResourceModalProps | { open: false }>({
-    open: false,
-  })
   const [argoAppModalProps, setArgoAppModalProps] = useState<ISyncArgoCDModalProps | { open: false }>({
     open: false,
   })
-  const [hasSyncPermission, setHasSyncPermission] = useState(false)
   const [hasArgoSyncPermission, setHasArgoSyncPermission] = useState(false)
   const openTabIcon = '#drawerShapes_open-new-tab'
 
@@ -91,34 +73,9 @@ export function ApplicationDetailsPageContent() {
   let isAppSet = false
   let isOCPApp = false
   let isFluxApp = false
-  let isSubscription = false
   let isPullModel = false
-  let subsList = []
   let leftItems: ListItems[] = []
   let rightItems: ListItems[] | undefined = undefined
-
-  useEffect(() => {
-    if (namespaces.length) {
-      const fetchAuthorizedNamespaces = async () => {
-        const authorizedNamespaces = await getAuthorizedNamespaces(
-          [await rbacCreate(SubscriptionDefinition)],
-          namespaces
-        )
-        return {
-          authorizedNamespaces,
-          namespaces,
-        }
-      }
-      void fetchAuthorizedNamespaces().then(({ authorizedNamespaces, namespaces: fetchedNamespaces }) => {
-        // see if the user has access to all namespaces
-        if (!authorizedNamespaces || authorizedNamespaces?.length < fetchedNamespaces?.length) {
-          setHasSyncPermission(false)
-        } else {
-          setHasSyncPermission(true)
-        }
-      })
-    }
-  }, [namespaces])
 
   useEffect(() => {
     if (applicationData) {
@@ -144,7 +101,6 @@ export function ApplicationDetailsPageContent() {
     isAppSet = applicationData.application?.isAppSet
     isOCPApp = applicationData.application?.isOCPApp
     isFluxApp = applicationData.application?.isFluxApp
-    isSubscription = !isArgoApp && !isAppSet && !isOCPApp && !isFluxApp
 
     if (isAppSet) {
       if (
@@ -189,7 +145,7 @@ export function ApplicationDetailsPageContent() {
           ),
         },
       ]
-    } else if (!isSubscription) {
+    } else {
       let lastSyncedTimeStamp = ''
       if (isArgoApp) {
         lastSyncedTimeStamp = applicationData?.application?.app?.status?.reconciledAt ?? ''
@@ -246,7 +202,7 @@ export function ApplicationDetailsPageContent() {
         },
         {
           key: t('Repository'),
-          value: createSourceCards(applicationData?.application.app, t, subscriptions, channels),
+          value: createSourceCards(applicationData?.application.app, t),
         },
       ]
       rightItems = [
@@ -286,87 +242,10 @@ export function ApplicationDetailsPageContent() {
           value: <PlacementLinkList placementsForCluster={getPlacementsForApplicationSet(applicationData)} />,
         },
       ]
-    } else {
-      /////////////////////////// subscription items //////////////////////////////////////////////
-      const allSubscriptions = applicationData.application?.allSubscriptions ?? []
-      subsList = allSubscriptions
-
-      let lastSynced = ''
-      allSubscriptions?.forEach((subs: Subscription) => {
-        if (!lastSynced) {
-          lastSynced = subs?.metadata?.annotations?.['apps.open-cluster-management.io/manual-refresh-time'] ?? ''
-        }
-      })
-      leftItems = [
-        { key: t('Name'), value: name },
-        {
-          key: t('Type'),
-          value: <Fragment>{getApplicationType(isArgoApp, isAppSet, isOCPApp, isFluxApp, isPullModel, t)}</Fragment>,
-        },
-        { key: t('Namespace'), value: namespace },
-        {
-          key: t('Clusters'),
-          value: getClusterCountField(clusterCount, clusterCountString, clusterCountSearchLink),
-        },
-        {
-          key: t('Repository'),
-          value: createSubsCards(subsList, t, applicationData?.application?.app, channels),
-        },
-        {
-          key: clusterResourceStatusText(t),
-          value: createStatusIcons(applicationData, t),
-          keyAction: (
-            <Tooltip content={clusterResourceStatusTooltipSubscription(t)}>
-              <OutlinedQuestionCircleIcon className="help-icon" />
-            </Tooltip>
-          ),
-        },
-        {
-          key: t('Created'),
-          value: <AcmTimestamp timestamp={applicationData.application.metadata.creationTimestamp} />,
-        },
-        {
-          key: t('Last sync requested'),
-          value: (
-            <Flex gap={{ default: 'gapNone' }} alignItems={{ default: 'alignItemsCenter' }}>
-              <FlexItem>
-                <AcmTimestamp timestamp={lastSynced} />
-              </FlexItem>
-              <FlexItem>
-                {hasSyncPermission ? (
-                  createSyncButton(
-                    applicationData.application.allSubscriptions,
-                    setModalProps,
-                    t,
-                    hasSyncPermission,
-                    subscriptions
-                  )
-                ) : (
-                  <Tooltip content={t('rbac.unauthorized')} isContentLeftAligned position="right">
-                    {createSyncButton(
-                      applicationData.application.allSubscriptions,
-                      setModalProps,
-                      t,
-                      hasSyncPermission,
-                      subscriptions
-                    )}
-                  </Tooltip>
-                )}
-              </FlexItem>
-            </Flex>
-          ),
-          keyAction: (
-            <Tooltip content={t('Date and time of the most recent sync request for application resources.')}>
-              <OutlinedQuestionCircleIcon className="help-icon" />
-            </Tooltip>
-          ),
-        },
-      ]
     }
   }
   return (
     <AcmPageContent id="overview">
-      <SyncResourceModal {...modalProps} />
       <SyncArgoCDModal {...argoAppModalProps} />
       <DrawerShapes />
       <PageSection hasBodyWrapper={false}>
@@ -375,7 +254,6 @@ export function ApplicationDetailsPageContent() {
         </div>
         {renderCardsSection({
           resource: applicationData?.application?.app,
-          isSubscription,
           isArgoApp,
           isAppSet,
           t,
@@ -383,47 +261,6 @@ export function ApplicationDetailsPageContent() {
         })}
       </PageSection>
     </AcmPageContent>
-  )
-}
-
-function createSyncButton(
-  resources: IResource[],
-  setModalProps: any,
-  t: TFunction,
-  hasSyncPermission: boolean,
-  subscriptions: Subscription[]
-) {
-  const mutateStatus = ''
-  const syncInProgress = mutateStatus === REQUEST_STATUS.IN_PROGRESS
-  return (
-    <Fragment>
-      <AcmButton
-        isDisabled={!hasSyncPermission}
-        variant={ButtonVariant.link}
-        className={`${syncInProgress ? 'syncInProgress' : ''}`}
-        id="sync-app"
-        component="a"
-        rel="noreferrer"
-        icon={<SyncAltIcon />}
-        iconPosition="left"
-        size="sm"
-        onClick={() => {
-          setModalProps({
-            open: true,
-            errors: undefined,
-            close: () => {
-              setModalProps({ open: false })
-            },
-            resources,
-            t,
-            subscriptions,
-          })
-        }}
-      >
-        {t('Sync')}
-        {syncInProgress && <Spinner size="sm" />}
-      </AcmButton>
-    </Fragment>
   )
 }
 
@@ -507,7 +344,6 @@ function createStatusIcons(applicationData: ApplicationDataType, t: TFunction) {
 }
 
 interface IRenderCardsSectionProps {
-  isSubscription: boolean
   isAppSet: boolean
   isArgoApp: boolean
   t: TFunction
@@ -516,7 +352,7 @@ interface IRenderCardsSectionProps {
 }
 
 function renderCardsSection(props: IRenderCardsSectionProps) {
-  const { isSubscription, isAppSet, isArgoApp, t, resource, openTabIcon } = props
+  const { isAppSet, isArgoApp, t, resource, openTabIcon } = props
   if (resource) {
     const [apigroup, apiversion] = resource.apiVersion.split('/')
     const targetLink = getSearchLink({
@@ -528,69 +364,49 @@ function renderCardsSection(props: IRenderCardsSectionProps) {
         apiversion,
       },
     })
-    if (isSearchAvailable() && isSubscription) {
+    if (isArgoApp || isAppSet) {
       return (
-        <Card>
+        <Card className="argo-links-container">
           <CardBody>
-            <Link to={targetLink}>{t('Search resource')}</Link>
+            {isSearchAvailable() && (
+              <Fragment>
+                <AcmActionGroup>
+                  <Link id="search-resource" to={targetLink}>
+                    {t('Search resource')}
+                  </Link>
+                  <Link
+                    id="app-search-argo-apps-link"
+                    to={getSearchLinkForArgoApplications(resource, isArgoApp, isAppSet)}
+                  >
+                    {t('Search all related applications')}{' '}
+                    <svg className="new-tab-icon">
+                      <use href={openTabIcon} />
+                    </svg>
+                  </Link>
+                </AcmActionGroup>
+              </Fragment>
+            )}
           </CardBody>
         </Card>
       )
-    } else {
-      if (isArgoApp || isAppSet) {
-        return (
-          <Card className="argo-links-container">
-            <CardBody>
-              {isSearchAvailable() && (
-                <Fragment>
-                  <AcmActionGroup>
-                    <Link id="search-resource" to={targetLink}>
-                      {t('Search resource')}
-                    </Link>
-                    <Link
-                      id="app-search-argo-apps-link"
-                      to={getSearchLinkForArgoApplications(resource, isArgoApp, isAppSet)}
-                    >
-                      {t('Search all related applications')}{' '}
-                      <svg className="new-tab-icon">
-                        <use href={openTabIcon} />
-                      </svg>
-                    </Link>
-                  </AcmActionGroup>
-                </Fragment>
-              )}
-            </CardBody>
-          </Card>
-        )
-      }
     }
   }
 
   return null
 }
 
-function createSourceCards(
-  application: ArgoApplication | ApplicationSet,
-  t: TFunction,
-  subscriptions: Subscription[],
-  channels: Channel[]
-) {
-  const appRepos = getApplicationRepos(application, subscriptions, channels)
+function createSourceCards(application: ArgoApplication | ApplicationSet, t: TFunction) {
+  const appRepos = getApplicationRepos(application)
 
   return appRepos?.map((appRepo) => {
     if (appRepo) {
       return (
         <Card key={appRepo.pathName}>
-          <CardBody className="sub-card-container">
-            <div className="sub-card-content">
-              <ResourceLabels
-                appRepos={[appRepo] as any[]}
-                translation={t}
-                isArgoApp={true}
-                showSubscriptionAttributes={true}
-              />
+          <CardBody className="source-card-container">
+            <div className="source-card-content">
+              <ResourceLabels appRepos={[appRepo] as any[]} translation={t} />
             </div>
-            <div className="sub-card-content">
+            <div className="source-card-content">
               <Content component="p">{appRepo?.pathName}</Content>
             </div>
           </CardBody>
@@ -598,54 +414,6 @@ function createSourceCards(
       )
     }
   })
-}
-
-function createSubsCards(
-  subsList: (Subscription | undefined)[],
-  t: TFunction,
-  appResource: Application,
-  channels: Channel[]
-) {
-  if (subsList.length) {
-    return subsList.map((sub) => {
-      const appRepos = getApplicationRepos(appResource, [sub] as Subscription[], channels) ?? []
-      if (sub) {
-        return (
-          <Card key={sub.metadata.name}>
-            <CardBody className="sub-card-container">
-              <div className="sub-card-content">
-                <ResourceLabels
-                  appRepos={appRepos}
-                  translation={t}
-                  isArgoApp={false}
-                  showSubscriptionAttributes={true}
-                />
-              </div>
-              <div className="sub-card-content">
-                <span>{appRepos[0]?.pathName}</span>
-              </div>
-
-              <div className="sub-card-content">
-                {!sub.spec.timewindow?.windowtype ? null : (
-                  <TimeWindowLabels
-                    subName={sub.metadata.name as string}
-                    type={sub.spec.timewindow?.windowtype}
-                    days={sub.spec.timewindow?.daysofweek}
-                    timezone={sub.spec.timewindow?.location}
-                    ranges={sub.spec.timewindow?.hours}
-                    missingData={sub.spec.timewindow?.missingData}
-                  />
-                )}
-              </div>
-            </CardBody>
-          </Card>
-        )
-      }
-      return ''
-    })
-  } else {
-    return t('None')
-  }
 }
 
 function createArgoAppIcon(isArgoApp: boolean, isAppSet: boolean, t: TFunction) {
@@ -688,7 +456,7 @@ function getApplicationType(
     return t('Flux')
   }
 
-  return t('Subscription') //default to subscription type
+  return t('Application')
 }
 
 function getSearchLinkForArgoApplications(resource: IResource, isArgoApp: boolean, isAppSet: boolean) {
@@ -735,7 +503,7 @@ function getSearchLinkForArgoApplications(resource: IResource, isArgoApp: boolea
   const [apigroup, apiversion] = resource.apiVersion.split('/')
   return getSearchLink({
     properties: {
-      kind: ApplicationKind,
+      kind: ArgoApplicationKind,
       path: path || pathList,
       chart: chart || chartList,
       repoURL: repoURL || repoURLList,
