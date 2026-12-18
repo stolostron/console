@@ -16,8 +16,6 @@ import {
   AnsibleJobApiVersion,
   AnsibleJobKind,
   AnsibleWorkflowKind,
-  ApplicationApiVersion,
-  ApplicationKind,
   BareMetalHostApiVersion,
   BareMetalHostKind,
   CertificateSigningRequestApiVersion,
@@ -107,8 +105,6 @@ import {
   SubscriptionOperatorKind,
   ClusterExtensionApiVersion,
   ClusterExtensionKind,
-  SubscriptionReportApiVersion,
-  SubscriptionReportKind,
   ServiceApiVersion,
   ServiceKind,
 } from '../resources'
@@ -121,7 +117,6 @@ import {
   agentsState,
   ansibleJobState,
   ansibleWorkflowState,
-  applicationsState,
   argoCDsState,
   bareMetalHostsState,
   certificateSigningRequestsState,
@@ -176,7 +171,6 @@ import {
   submarinerConfigsState,
   subscriptionOperatorsState,
   clusterExtensionsState,
-  subscriptionReportsState,
   subscriptionsState,
   vmClusterRolesState,
   WatchEvent,
@@ -212,7 +206,6 @@ export function LoadData(props: { children?: ReactNode }) {
   const setAgentServiceConfigs = useSetAtom(agentServiceConfigsState)
   const setAnsibleJobs = useSetAtom(ansibleJobState)
   const setAnsibleWorkflows = useSetAtom(ansibleWorkflowState)
-  const setApplicationsState = useSetAtom(applicationsState)
   const setArgoCDsState = useSetAtom(argoCDsState)
   const setBareMetalHosts = useSetAtom(bareMetalHostsState)
   const setCertificateSigningRequests = useSetAtom(certificateSigningRequestsState)
@@ -265,7 +258,6 @@ export function LoadData(props: { children?: ReactNode }) {
   const setSubmarinerConfigs = useSetAtom(submarinerConfigsState)
   const setSubscriptionOperatorsState = useSetAtom(subscriptionOperatorsState)
   const setClusterExtensionsState = useSetAtom(clusterExtensionsState)
-  const setSubscriptionReportsState = useSetAtom(subscriptionReportsState)
   const setSubscriptionsState = useSetAtom(subscriptionsState)
 
   const { setters, mappers, caches } = useMemo(() => {
@@ -310,7 +302,6 @@ export function LoadData(props: { children?: ReactNode }) {
     addSetter(AgentServiceConfigKindVersion, AgentServiceConfigKind, setAgentServiceConfigs)
     addSetter(AnsibleJobApiVersion, AnsibleJobKind, setAnsibleJobs)
     addSetter(AnsibleJobApiVersion, AnsibleWorkflowKind, setAnsibleWorkflows)
-    addSetter(ApplicationApiVersion, ApplicationKind, setApplicationsState)
     addSetter(BareMetalHostApiVersion, BareMetalHostKind, setBareMetalHosts)
     addSetter(CertificateSigningRequestApiVersion, CertificateSigningRequestKind, setCertificateSigningRequests)
     addSetter(ChannelApiVersion, ChannelKind, setChannelsState)
@@ -356,7 +347,6 @@ export function LoadData(props: { children?: ReactNode }) {
     addSetter(SubscriptionApiVersion, SubscriptionKind, setSubscriptionsState)
     addSetter(SubscriptionOperatorApiVersion, SubscriptionOperatorKind, setSubscriptionOperatorsState)
     addSetter(ClusterExtensionApiVersion, ClusterExtensionKind, setClusterExtensionsState)
-    addSetter(SubscriptionReportApiVersion, SubscriptionReportKind, setSubscriptionReportsState)
 
     return { setters, mappers, caches }
   }, [
@@ -366,7 +356,6 @@ export function LoadData(props: { children?: ReactNode }) {
     setAgentServiceConfigs,
     setAnsibleJobs,
     setAnsibleWorkflows,
-    setApplicationsState,
     setArgoCDsState,
     setBareMetalHosts,
     setCertificateSigningRequests,
@@ -412,7 +401,6 @@ export function LoadData(props: { children?: ReactNode }) {
     setSubmarinerConfigs,
     setSubscriptionOperatorsState,
     setClusterExtensionsState,
-    setSubscriptionReportsState,
     setSubscriptionsState,
   ])
 

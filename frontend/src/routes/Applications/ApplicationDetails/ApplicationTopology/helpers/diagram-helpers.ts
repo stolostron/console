@@ -112,9 +112,6 @@ export const createEditLink = (
   }
 
   kind = kind ? kind : undefined
-  if (kind?.toLowerCase() === 'subscriptionstatus') {
-    kind = 'SubscriptionStatus'
-  }
 
   return getEditLink(
     {
@@ -317,7 +314,7 @@ export const getNameWithoutChartRelease = (
   hasHelmReleases: { value: boolean }
 ): string => {
   const kind = String(getNestedProperty(relatedKind, 'kind', '')).toLowerCase()
-  if (kind === 'subscription' || !hasHelmReleases.value) {
+  if (!hasHelmReleases.value) {
     return name
   }
 
@@ -391,11 +388,9 @@ export const computeResourceName = (
     name = getNameWithoutPodHash(relatedKind as any).nameNoHash
   }
 
-  if (relatedKind.kind.toLowerCase() !== 'subscription') {
-    name = isClusterGrouped.value
-      ? `${relatedKind.kind.toLowerCase()}-${name}`
-      : `${relatedKind.kind.toLowerCase()}-${name}-${relatedKind.cluster}`
-  }
+  name = isClusterGrouped.value
+    ? `${relatedKind.kind.toLowerCase()}-${name}`
+    : `${relatedKind.kind.toLowerCase()}-${name}-${relatedKind.cluster}`
 
   return name
 }

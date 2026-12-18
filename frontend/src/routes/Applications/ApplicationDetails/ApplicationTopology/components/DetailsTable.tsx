@@ -89,7 +89,7 @@ class DetailsTable extends Component<DetailsTableProps, DetailsTableState> {
     let { replicaCount = 1 } = specs
     replicaCount = Number.isNaN(Number(replicaCount)) ? 1 : Number(replicaCount)
 
-    // Get status information from the appropriate model (e.g., subscriptionModel, podModel)
+    // Get status information from the appropriate resource model
     const statusMap = (specs[`${node.type}Model`] || {}) as DetailsTableNodeSpecsStatusMap
 
     /**
@@ -198,9 +198,6 @@ class DetailsTable extends Component<DetailsTableProps, DetailsTableState> {
               break
             case 'yellow':
               icon = 'warning'
-              break
-            case 'blocked':
-              icon = 'blocked'
               break
             case undefined:
             case 'orange':

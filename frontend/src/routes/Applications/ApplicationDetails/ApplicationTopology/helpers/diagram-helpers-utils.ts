@@ -12,7 +12,7 @@ import type { DetailsList, NodeLike, ResourceItem, ResourceMap, AddResourceToMod
 
 /**
  * Check if the node represents a resource created via a Deployable.
- * Used to differentiate between app, subscription, and rules deployed via an app Deployable.
+ * Used to distinguish resources deployed via an app Deployable.
  */
 export const isDeployableResource = (node: NodeLike): boolean => {
   const id = node?.id ?? ''
@@ -24,7 +24,7 @@ export const isDeployableResource = (node: NodeLike): boolean => {
  */
 export const nodeMustHavePods = (node: NodeLike): boolean => {
   const nodeType = typeof node?.type === 'string' ? node.type : ''
-  if (!node || !nodeType || ['application', 'placements', 'subscription'].includes(nodeType)) {
+  if (!node || !nodeType || ['application', 'placements'].includes(nodeType)) {
     return false
   }
 
@@ -145,30 +145,6 @@ export const getActiveFilterCodes = (resourceStatuses: Set<string> | string[]): 
   })
 
   return activeFilterCodes
-}
-
-/**
- * Filter a subscription resource map by the active filter codes.
- */
-export const filterSubscriptionObject = (
-  resourceMap: Record<string, Array<{ status?: string }>>,
-  activeFilterCodes: Set<number>
-): Record<string, { status?: string }> => {
-  const filteredObject: Record<string, { status?: string }> = {}
-  Object.entries(resourceMap).forEach(([key, values]) => {
-    values.forEach((value) => {
-      if (value.status === 'Subscribed' && activeFilterCodes.has(checkmarkCode)) {
-        filteredObject[key] = value
-      }
-      if (value.status === 'Propagated' && activeFilterCodes.has(warningCode)) {
-        filteredObject[key] = value
-      }
-      if (value.status === 'Fail' && activeFilterCodes.has(failureCode)) {
-        filteredObject[key] = value
-      }
-    })
-  })
-  return filteredObject
 }
 
 /**

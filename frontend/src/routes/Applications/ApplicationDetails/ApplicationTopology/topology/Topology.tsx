@@ -39,8 +39,6 @@ const getAlertsTitlesKey = (alerts: TopologyAlert[] | undefined): string =>
 
 export interface TopologyProps {
   elements: {
-    activeChannel?: string
-    channels?: string[]
     nodes: any[]
     links: any[]
   }
@@ -50,11 +48,6 @@ export interface TopologyProps {
   isProcessingSave?: boolean
   processingSaveStart?: number
   onClearProcessingSave?: () => void
-  channelControl: {
-    allChannels: string[]
-    activeChannel: string | undefined
-    setActiveChannel: (channel: string) => void
-  }
   toolbarControl: ToolbarControl
   argoAppDetailsContainerControl: {
     argoAppDetailsContainerData: ArgoAppDetailsContainerData
@@ -113,7 +106,6 @@ const TopologyContent: React.FC<TopologyContentProps> = ({
   onViewRepo,
   onSyncResources,
   onLaunchArgo,
-  channelControl,
   toolbarControl,
 }) => {
   const { t } = useTranslation()
@@ -233,7 +225,6 @@ const TopologyContent: React.FC<TopologyContentProps> = ({
       controlBar={<TopologyZoomBar />}
       contextToolbar={
         <TopologyToolbar
-          channelControl={channelControl}
           setDrawerContent={setDrawerContent}
           elements={elements}
           hubClusterName={hubClusterName}
@@ -282,7 +273,6 @@ export const Topology = ({
   isProcessingSave,
   processingSaveStart,
   onClearProcessingSave,
-  channelControl,
   toolbarControl,
   argoAppDetailsContainerControl,
   clusterDetailsContainerControl,
@@ -401,7 +391,6 @@ export const Topology = ({
           isProcessingSave={isProcessingSave}
           processingSaveStart={processingSaveStart}
           onClearProcessingSave={onClearProcessingSave}
-          channelControl={channelControl}
           toolbarControl={toolbarControl}
           argoAppDetailsContainerControl={argoAppDetailsContainerControl}
           clusterDetailsContainerControl={clusterDetailsContainerControl}

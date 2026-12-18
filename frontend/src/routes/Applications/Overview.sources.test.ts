@@ -29,9 +29,6 @@ describe('truncateSourceName', () => {
 })
 
 describe('getApplicationSourceNames', () => {
-  const mockSubscriptions: any[] = []
-  const mockChannels: any[] = []
-
   it('returns the Argo source path for a git application', () => {
     const gitApplication: ArgoApplication = {
       apiVersion: ArgoApplicationApiVersion,
@@ -49,7 +46,7 @@ describe('getApplicationSourceNames', () => {
       },
     }
 
-    expect(getApplicationSourceNames(gitApplication, mockSubscriptions, mockChannels)).toEqual(['helloworld'])
+    expect(getApplicationSourceNames(gitApplication)).toEqual(['helloworld'])
   })
 
   it('highlights source text matching the table search', () => {
@@ -97,7 +94,7 @@ describe('getApplicationSourceNames', () => {
       },
     }
 
-    expect(getApplicationSourceNames(helmApplication, mockSubscriptions, mockChannels)).toEqual(['my-chart'])
+    expect(getApplicationSourceNames(helmApplication)).toEqual(['my-chart'])
   })
 
   it('returns unique path names for multi-source ApplicationSets', () => {
@@ -133,11 +130,7 @@ describe('getApplicationSourceNames', () => {
       },
     }
 
-    expect(getApplicationSourceNames(multiSourceApplicationSet, mockSubscriptions, mockChannels)).toEqual([
-      'helloworld',
-      'mortgage',
-      'dependency-chart',
-    ])
+    expect(getApplicationSourceNames(multiSourceApplicationSet)).toEqual(['helloworld', 'mortgage', 'dependency-chart'])
   })
 
   it('returns an empty array when there are no source paths', () => {
@@ -152,6 +145,6 @@ describe('getApplicationSourceNames', () => {
       },
     }
 
-    expect(getApplicationSourceNames(noSourceApplication, mockSubscriptions, mockChannels)).toEqual([])
+    expect(getApplicationSourceNames(noSourceApplication)).toEqual([])
   })
 })

@@ -4,7 +4,6 @@
 
 import {
   allClustersAreOnline,
-  filterSubscriptionObject,
   fixMissingStateOptions,
   getActiveFilterCodes,
   getClusterHost,
@@ -21,7 +20,7 @@ import {
   updateAppClustersMatchingSearch,
 } from './diagram-helpers-utils'
 
-import { getOnlineClusters, getPulseStatusForSubscription } from '../model/computeStatuses'
+import { getOnlineClusters } from '../model/computeStatuses'
 
 import { syncControllerRevisionPodStatusMap } from '../model/topologyDetails'
 
@@ -32,7 +31,6 @@ import type {
   ResourceItemWithStatus,
   ResourceMap,
   ResourceMapObject,
-  SubscriptionItem,
   TopologyNode,
   TopologyNodeWithStatus,
 } from '../types'
@@ -223,7 +221,7 @@ describe('getTargetNsForNode', () => {
     name: 'helloworld-456',
   }
   const inputNodeNS: NodeLike = {
-    id: 'member--member--deployable--member--clusters--local-cluster--vb-crash-ns--vb-app-crash-subscription-1-seeds-managed-acm-hello-world-helloworld-namespace--namespace--helloworld',
+    id: 'member--member--deployable--member--clusters--local-cluster--vb-crash-ns--vb-app-crash-application-1-seeds-managed-acm-hello-world-helloworld-namespace--namespace--helloworld',
     name: 'helloworld',
     clusters: {
       specs: {
@@ -285,7 +283,7 @@ describe('getTargetNsForNode', () => {
     name: 'clusterrole-helloworld-456',
   }
   const inputNodeClusterRole: NodeLike = {
-    id: 'member--member--deployable--member--clusters--local-cluster--vb-crash-ns--vb-app-crash-subscription-1-seeds-managed-acm-hello-world-helloworld-namespace--clusterrole--helloworld',
+    id: 'member--member--deployable--member--clusters--local-cluster--vb-crash-ns--vb-app-crash-application-1-seeds-managed-acm-hello-world-helloworld-namespace--clusterrole--helloworld',
     name: 'helloworld',
     clusters: {
       specs: {
@@ -351,8 +349,8 @@ describe('getTargetNsForNode', () => {
   }
 
   const inputNodePolicy: NodeLike = {
-    id: 'member--member--deployable--member--clusters--local-cluster--vb-crash-ns--vb-app-crash-subscription-1-seeds-managed-configuration-openshift-gitops-installed-policy--policy--openshift-gitops-installed',
-    uid: 'member--member--deployable--member--clusters--local-cluster--vb-crash-ns--vb-app-crash-subscription-1-seeds-managed-configuration-openshift-gitops-installed-policy--policy--openshift-gitops-installed',
+    id: 'member--member--deployable--member--clusters--local-cluster--vb-crash-ns--vb-app-crash-application-1-seeds-managed-configuration-openshift-gitops-installed-policy--policy--openshift-gitops-installed',
+    uid: 'member--member--deployable--member--clusters--local-cluster--vb-crash-ns--vb-app-crash-application-1-seeds-managed-configuration-openshift-gitops-installed-policy--policy--openshift-gitops-installed',
     name: 'openshift-gitops-installed',
     cluster: null,
     clusterName: null,
@@ -663,72 +661,27 @@ describe('nodeMustHavePods controllerrevision node with VM parent type', () => {
   })
 })
 
-describe('isDeployableResource for regular subscription', () => {
+describe('isDeployableResource for deployable resources', () => {
   const node: NodeLike = {
-    id: 'member--subscription--default--mortgagedc-subscription',
-    name: 'mortgagedcNOStatus',
-    specs: {
-      raw: { spec: {} },
-      subscriptionModel: {
-        'mortgagedc-subscription-braveman': {},
-        'mortgagedc-subscription-braveman2': {},
-      },
-    },
-    type: 'subscription',
-  }
-
-  it('returns false for regular subscription', () => {
-    expect(isDeployableResource(node)).toEqual(false)
-  })
-})
-
-describe('isDeployableResource for deployable subscription', () => {
-  const node: NodeLike = {
-    id: 'member--member--deployable--member--clusters--birsan2-remote--default--val-op-subscription-1-tmp-val-op-subscription-1-main-operators-config-cert-manager-operator-rhmp-test-subscription--subscription--cert-manager-operator-rhmp-test',
-    name: 'cert-manager-operator-rhmp-test',
+    id: 'member--member--deployable--member--clusters--cluster1--default--app--deployment--web',
+    name: 'web',
     namespace: 'default',
-    specs: {
-      raw: {
-        spec: {
-          apiVersion: 'operators.coreos.com/v1alpha1',
-          kind: 'Subscription',
-        },
-      },
-    },
-    type: 'subscription',
+    specs: {},
+    type: 'deployment',
   }
 
-  it('returns true for deployable subscription', () => {
+  it('returns true for a resource with a Deployable owner', () => {
     expect(isDeployableResource(node)).toEqual(true)
   })
 })
 
 describe('getRouteNameWithoutIngressHash', () => {
   const node: ResourceItem = {
-    apigroup: 'apps.open-cluster-management.io',
-    apiversion: 'v1',
-    channel: 'ggithubcom-fxiang1-app-samples-ns/ggithubcom-fxiang1-app-samples',
-    cluster: 'local-cluster',
-    kind: 'subscription',
-    label:
-      'app=ingress-nginx; hosting-deployable-name=ingress-nginx-subscription-1-deployable; subscription-pause=false',
-    localPlacement: 'true',
-    name: 'ingress-nginx-subscription-1-local',
-    namespace: 'default',
-    selfLink:
-      '/apis/apps.open-cluster-management.io/v1/namespaces/default/subscriptions/ingress-nginx-subscription-1-local',
-    status: 'Subscribed',
-    timeWindow: 'none',
-    _gitbranch: 'main',
-    _gitpath: 'nginx',
-    _hostingDeployable: 'local-cluster/ingress-nginx-subscription-1-deployable-66dlk',
-    _hostingSubscription: 'default/ingress-nginx-subscription-1',
-    _hubClusterResource: 'true',
-    _rbac: 'default_apps.open-cluster-management.io_subscriptions',
-    _uid: 'local-cluster/748df82d-cf54-4044-96b6-eb10d8705952',
+    kind: 'deployment',
+    name: 'nginx',
   }
 
-  it('returns same name since this is not Route object', () => {
+  it('returns same name for a non-route resource', () => {
     expect(getRouteNameWithoutIngressHash(node, node.name as string)).toEqual(node.name)
   })
 })
@@ -744,7 +697,6 @@ describe('getRouteNameWithoutIngressHash', () => {
     selfLink: '/apis/route.openshift.io/v1/namespaces/default/routes/nginx-virtual-host-ingress-placement-t28kg',
     _hostingDeployable:
       'ggithubcom-fxiang1-app-samples-ns/ggithubcom-fxiang1-app-samples-Ingress-nginx-virtual-host-ingress-placement',
-    _hostingSubscription: 'default/ingress-nginx-subscription-1-local',
     _hubClusterResource: 'true',
     _rbac: 'default_route.openshift.io_routes',
     _uid: 'local-cluster/317a533e-95f5-4a7e-b450-9437ea4dc7ee',
@@ -764,9 +716,7 @@ describe('getRouteNameWithoutIngressHash', () => {
     name: 'nginx',
     namespace: 'default',
     selfLink: '/apis/route.openshift.io/v1/namespaces/default/routes/nginx',
-    _hostingDeployable:
-      'ggithubcom-open-cluster-management-demo-subscription-gitops-ns/ggithubcom-open-cluster-management-demo-subscription-gitops-Route-nginx',
-    _hostingSubscription: 'default/route-ingress-subscription-1-local',
+    _hostingDeployable: 'repo-ns/repo-Route-nginx',
     _hubClusterResource: 'true',
     _rbac: 'default_route.openshift.io_routes',
     _uid: 'local-cluster/a5790b59-7555-4805-8596-4b901bb824d0',
@@ -823,120 +773,9 @@ describe('getActiveFilterCodes all statuses filtered', () => {
   })
 })
 
-describe('filterSubscriptionObject simple subscription object', () => {
-  const subs: ResourceMap = {
-    sub1: [
-      {
-        status: 'Subscribed',
-      },
-    ],
-    sub2: [
-      {
-        status: 'Propagated',
-      },
-    ],
-    sub3: [
-      {
-        status: 'Fail',
-      },
-    ],
-  }
-  const resultSubs: Record<string, SubscriptionItem> = {
-    sub1: { status: 'Subscribed' },
-    sub2: { status: 'Propagated' },
-    sub3: { status: 'Fail' },
-  }
-
-  it('should filter object', () => {
-    expect(filterSubscriptionObject(subs, new Set([3, 2, 0]))).toEqual(resultSubs)
-  })
-})
-
 describe('getClusterHost', () => {
   it('should host from cluster URL', () => {
     expect(getClusterHost('https://console-openshift-console.somehost')).toEqual('somehost')
-  })
-})
-
-describe('getPulseStatusForSubscription no subscriptionItem.status', () => {
-  const node: TopologyNodeWithStatus = {
-    id: 'member--subscription--default--mortgagedc-subscription',
-    name: 'mortgagedcNOStatus',
-    specs: {
-      raw: { spec: {} },
-      subscriptionModel: {
-        'mortgagedc-subscription-braveman': [],
-        'mortgagedc-subscription-braveman2': [],
-      },
-      row: 12,
-    },
-    type: 'subscription',
-    namespace: '',
-    uid: '',
-  }
-
-  it('getPulseStatusForSubscription no subscriptionItem.status', () => {
-    expect(getPulseStatusForSubscription(node, 'local-cluster')).toEqual('yellow')
-  })
-})
-
-describe('getPulseStatusForSubscription returns green pulse', () => {
-  const node: TopologyNodeWithStatus = {
-    id: 'member--subscription--sahar-multins--sahar-multi-sample-subscription-1',
-    name: 'mortgagedcNOStatus',
-    specs: {
-      clustersNames: ['local-cluster', 'braveman', 'braveman2'],
-      searchClusters: [
-        { name: 'local-cluster', status: 'ok' },
-        { name: 'braveman', status: 'ok' },
-        { name: 'braveman2', status: 'ok' },
-      ],
-      raw: { spec: { clustersNames: ['local-cluster'] } },
-      subscriptionModel: {
-        'mortgagedc-subscription-braveman': [{ status: 'Subscribed', cluster: 'braveman' }],
-        'mortgagedc-subscription-braveman2': [{ status: 'Subscribed', cluster: 'braveman2' }],
-      },
-      row: 12,
-    },
-    type: 'subscription',
-    namespace: '',
-    uid: '',
-  }
-
-  it('getPulseStatusForSubscription returns green pulse', () => {
-    expect(getPulseStatusForSubscription(node, 'local-cluster')).toEqual('green')
-  })
-})
-
-describe('getPulseStatusForSubscription package with Failed phase in statuses', () => {
-  const node: TopologyNodeWithStatus = {
-    id: 'member--subscription--sahar-multins--sahar-multi-sample-subscription-1',
-    name: 'mortgagedcNOStatus',
-    specs: {
-      searchClusters: [{ name: 'local-cluster', status: 'ok' }],
-      raw: {
-        spec: { clustersNames: ['local-cluster'] },
-        status: {
-          statuses: {
-            'local-cluster': {
-              packages: { 'ggithubcom-testrepo-ConfigMap': { phase: 'Failed' } },
-            },
-          },
-        },
-      },
-      subscriptionModel: {
-        'mortgagedc-subscription-braveman': [{ status: 'Subscribed' }],
-        'mortgagedc-subscription-braveman2': [{ status: 'Subscribed' }],
-      },
-      row: 12,
-    },
-    type: 'subscription',
-    namespace: '',
-    uid: '',
-  }
-
-  it('getPulseStatusForSubscription return yellow status', () => {
-    expect(getPulseStatusForSubscription(node, 'local-cluster')).toEqual('yellow')
   })
 })
 
@@ -964,8 +803,7 @@ describe('syncControllerRevisionPodStatusMap', () => {
             selfLink: '/apis/apps/v1/namespaces/feng/daemonsets/mortgageds-deploy',
             updated: 6,
             _clusterNamespace: 'fxiang-eks',
-            _hostingDeployable: 'mortgageds-ch/mortgageds-channel-DaemonSet-mortgageds-deploy',
-            _hostingSubscription: 'feng/mortgageds-subscription',
+            _hostingDeployable: 'repo-source/mortgageds-DaemonSet-mortgageds-deploy',
             _rbac: 'fxiang-eks_apps_daemonsets',
             _uid: 'fxiang-eks/ff6fb8f2-d3ec-433a-93d4-3d4389a8c4b4',
           },
@@ -979,7 +817,7 @@ describe('syncControllerRevisionPodStatusMap', () => {
       specs: {
         parent: {
           parentId:
-            'member--member--deployable--member--clusters--fxiang-eks--feng--mortgageds-subscription-mortgageds-mortgageds-deploy-daemonset--daemonset--mortgageds-deploy',
+            'member--member--deployable--member--clusters--fxiang-eks--feng--mortgageds-application-mortgageds-mortgageds-deploy-daemonset--daemonset--mortgageds-deploy',
           parentName: 'mortgageds-deploy',
           parentType: 'daemonset',
         },
@@ -1010,8 +848,7 @@ describe('syncControllerRevisionPodStatusMap', () => {
             selfLink: '/apis/apps/v1/namespaces/feng/daemonsets/mortgageds-deploy',
             updated: 6,
             _clusterNamespace: 'fxiang-eks',
-            _hostingDeployable: 'mortgageds-ch/mortgageds-channel-DaemonSet-mortgageds-deploy',
-            _hostingSubscription: 'feng/mortgageds-subscription',
+            _hostingDeployable: 'repo-source/mortgageds-DaemonSet-mortgageds-deploy',
             _rbac: 'fxiang-eks_apps_daemonsets',
             _uid: 'fxiang-eks/ff6fb8f2-d3ec-433a-93d4-3d4389a8c4b4',
           },
@@ -1025,7 +862,7 @@ describe('syncControllerRevisionPodStatusMap', () => {
       specs: {
         parent: {
           parentId:
-            'member--member--deployable--member--clusters--fxiang-eks--feng--mortgageds-subscription-mortgageds-mortgageds-deploy-daemonset--daemonset--mortgageds-deploy',
+            'member--member--deployable--member--clusters--fxiang-eks--feng--mortgageds-application-mortgageds-mortgageds-deploy-daemonset--daemonset--mortgageds-deploy',
           parentName: 'mortgageds-deploy',
           parentType: 'daemonset',
         },
@@ -1056,8 +893,7 @@ describe('syncControllerRevisionPodStatusMap', () => {
             selfLink: '/apis/apps/v1/namespaces/feng/daemonsets/mortgageds-deploy',
             updated: 6,
             _clusterNamespace: 'fxiang-eks',
-            _hostingDeployable: 'mortgageds-ch/mortgageds-channel-DaemonSet-mortgageds-deploy',
-            _hostingSubscription: 'feng/mortgageds-subscription',
+            _hostingDeployable: 'repo-source/mortgageds-DaemonSet-mortgageds-deploy',
             _rbac: 'fxiang-eks_apps_daemonsets',
             _uid: 'fxiang-eks/ff6fb8f2-d3ec-433a-93d4-3d4389a8c4b4',
           },
@@ -1071,7 +907,7 @@ describe('syncControllerRevisionPodStatusMap', () => {
       specs: {
         parent: {
           parentId:
-            'member--member--deployable--member--clusters--fxiang-eks--feng--mortgageds-subscription-mortgageds-mortgageds-deploy-daemonset--daemonset--mortgageds-deploy',
+            'member--member--deployable--member--clusters--fxiang-eks--feng--mortgageds-application-mortgageds-mortgageds-deploy-daemonset--daemonset--mortgageds-deploy',
           parentName: 'mortgageds-deploy',
           parentType: 'daemonset',
         },
