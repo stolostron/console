@@ -1,6 +1,7 @@
-{{! CAPOA + CAPK standalone OpenShift on OpenShift Virtualization (pod networking MVP).
-    Golden reference: rlobillo/cnv-ci manifests/caas/nested-cluster.yaml (capoa-kubevirt branch).
-    CCM and load balancer stay off in this wizard. KubeVirt CSI stays off until CNV-100656. Bridge networking out of MVP. }}
+{{! CAPOA + CAPK standalone OpenShift on OpenShift Virtualization. Pod networking is the default.
+    Bridge mode sets apiVIPs, ingressVIPs, machineNetwork, and a Multus primary network.
+    Optional secondaryNetworkName adds a second Multus NIC in either mode.
+    OVN MTU and Geneve port are written for pod networking only. }}
 {{#*inline "kubevirtVmSpec"}}
       virtualMachineBootstrapCheck:
         checkStrategy: none
@@ -42,11 +43,25 @@
                   interfaces:
                   - bridge: {}
                     name: default
+                  {{#if @root.secondaryNetworkName}}
+                  - bridge: {}
+                    name: secondary
+                  {{/if}}
                 memory:
                   guest: {{{memory}}}Gi
               networks:
               - name: default
+                {{#if @root.isBridgeNetworking}}
+                multus:
+                  networkName: '{{{@root.bridgeNetworkName}}}'
+                {{else}}
                 pod: {}
+                {{/if}}
+              {{#if @root.secondaryNetworkName}}
+              - name: secondary
+                multus:
+                  networkName: '{{{@root.secondaryNetworkName}}}'
+              {{/if}}
               volumes:
               - dataVolume:
                   name: rootdisk
@@ -74,7 +89,7 @@ stringData:
   {{else}}
   '.dockerconfigjson': #injected on create
   {{/if}}
-{{#if (and kubeconfig externalInfraNamespace)}}
+{{#if kubeconfig}}
 ---
 apiVersion: v1
 kind: Secret
@@ -162,17 +177,37 @@ spec:
   config:
     clusterName: '{{{clusterName}}}'
     baseDomain: {{{baseDomain}}}
+    {{#if isBridgeNetworking}}
+    apiVIPs:
+    - '{{{apiVIP}}}'
+    ingressVIPs:
+    - '{{{ingressVIP}}}'
+    machineNetwork:
+    - cidr: '{{{machineNetworkCidr}}}'
+    {{/if}}
+    {{#unless isBridgeNetworking}}
+    {{#if (or ovnMtu genevePort)}}
+    network:
+      ovnKubernetes:
+        {{#if ovnMtu}}
+        mtu: {{{ovnMtu}}}
+        {{/if}}
+        {{#if genevePort}}
+        genevePort: {{{genevePort}}}
+        {{/if}}
+    {{/if}}
+    {{/unless}}
     mastersSchedulable: {{#if mastersSchedulable}}true{{else}}false{{/if}}
     pullSecretRef:
       name: '{{{pullSecretName}}}'
     sshAuthorizedKey: {{{yamlDoubleQuoted ssh-publickey}}}
     cloudControllerManager:
-      enabled: {{#if enableCCM}}true{{else}}false{{/if}}
+      enabled: {{#if (or isBridgeNetworking enableCCM)}}true{{else}}false{{/if}}
     {{#if enableCSI}}
     csiDriver:
       enabled: true
       {{#if csiStorageClass}}
-      infraStorageClass: {{{csiStorageClass}}}
+      infraStorageClass: {{{yamlDoubleQuoted csiStorageClass}}}
       {{/if}}
     {{else}}
     csiDriver:

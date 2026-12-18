@@ -3,7 +3,7 @@
 
 import i18n from 'i18next'
 import { getIPValidator } from '../utils/validation-types'
-import { validateMultiTextControl } from './validate-controls'
+import { validateControls, validateMultiTextControl } from './validate-controls'
 const t = i18n.t.bind(i18n)
 
 export const returnControl = (activeValue) => ({
@@ -40,5 +40,57 @@ describe('validate-control helper validateMultiTextControl', () => {
     const control = returnControl('10.0.0.1')
     validateMultiTextControl(control, [control], {}, {}, false, t)
     expect(control.exception).toEqual(undefined)
+  })
+})
+
+describe('validateCardsControl contextTester', () => {
+  it('sets an exception when the cards contextTester fails', () => {
+    const control = {
+      id: 'networkingMode',
+      type: 'cards',
+      active: 'pod',
+      validation: {
+        required: true,
+        contextTester: () => 'This credential needs a kubeconfig',
+      },
+    }
+
+    validateControls(
+      [],
+      'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n',
+      [],
+      undefined,
+      undefined,
+      [control],
+      false,
+      t
+    )
+
+    expect(control.exception).toBe('This credential needs a kubeconfig')
+  })
+
+  it('leaves cards clear when the contextTester returns nothing', () => {
+    const control = {
+      id: 'networkingMode',
+      type: 'cards',
+      active: 'pod',
+      validation: {
+        required: true,
+        contextTester: () => undefined,
+      },
+    }
+
+    validateControls(
+      [],
+      'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n',
+      [],
+      undefined,
+      undefined,
+      [control],
+      false,
+      t
+    )
+
+    expect(control.exception).toBeUndefined()
   })
 })

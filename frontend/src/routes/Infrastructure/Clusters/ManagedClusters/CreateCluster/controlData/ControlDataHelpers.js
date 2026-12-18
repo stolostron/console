@@ -23,6 +23,7 @@ import {
   getClusterImageSetVersion,
   getVersionFromReleaseString,
   listClusterImageSets,
+  listNetworkAttachmentDefinitions,
   listStorageClasses,
   unpackProviderConnection,
 } from '../../../../../../resources'
@@ -57,6 +58,106 @@ export const LOAD_ETCD_CLASSES = (t) => {
     setAvailable: setAvailableStorageClasses.bind(null),
   }
 }
+
+const CUDN_OWNER_KINDS = new Set(['ClusterUserDefinedNetwork', 'UserDefinedNetwork'])
+
+const parseNadConfig = (nad) => {
+  const raw = nad?.spec?.config
+  if (!raw || typeof raw !== 'string') {
+    return null
+  }
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+const nadPlugins = (config) => {
+  if (!config) {
+    return []
+  }
+  return Array.isArray(config.plugins) ? config.plugins : [config]
+}
+
+export const nadOptionId = (nad) => {
+  const name = nad?.metadata?.name
+  if (!name) {
+    return ''
+  }
+  const namespace = nad?.metadata?.namespace
+  return namespace ? `${namespace}/${name}` : name
+}
+
+export const isCudnNetworkAttachment = (nad) => {
+  const owners = nad?.metadata?.ownerReferences || []
+  if (owners.some((owner) => CUDN_OWNER_KINDS.has(owner.kind))) {
+    return true
+  }
+  const annotations = nad?.metadata?.annotations || {}
+  const labels = nad?.metadata?.labels || {}
+  return Boolean(annotations['k8s.ovn.org/user-defined-network'] || labels['k8s.ovn.org/user-defined-network'])
+}
+
+export const isBridgeOrLocalnetNad = (nad) => {
+  if (isCudnNetworkAttachment(nad) || !nadOptionId(nad)) {
+    return false
+  }
+  return nadPlugins(parseNadConfig(nad)).some((plugin) => {
+    const type = String(plugin?.type || '')
+    const topology = String(plugin?.topology || '')
+    return topology === 'localnet' || type === 'bridge' || type.endsWith('-bridge')
+  })
+}
+
+const isSelectableSecondaryNad = (nad) => !isCudnNetworkAttachment(nad) && Boolean(nadOptionId(nad))
+
+const nadOptionDescription = (nad) => {
+  const localnet = nadPlugins(parseNadConfig(nad)).some((plugin) => plugin?.topology === 'localnet')
+  return localnet ? 'VLAN-backed localnet' : 'Bridge'
+}
+
+export const setAvailableNetworkAttachments = (control, result) => {
+  const items = result?.data
+  control.isLoading = false
+  control.available = control.available || []
+  control.availableMap = control.availableMap || {}
+  control.availableInfo = control.availableInfo || {}
+  if (!items) {
+    if (result?.error) {
+      control.isFailed = true
+    } else {
+      control.isLoading = Boolean(result?.loading)
+    }
+    return
+  }
+  control.isLoaded = true
+  control.isFailed = false
+  control.available = []
+  control.availableMap = {}
+  control.availableInfo = {}
+  const bridgeOnly = control.nadFilter === 'bridge'
+  items.forEach((nad) => {
+    if (bridgeOnly ? !isBridgeOrLocalnetNad(nad) : !isSelectableSecondaryNad(nad)) {
+      return
+    }
+    const id = nadOptionId(nad)
+    if (!id || control.available.includes(id)) {
+      return
+    }
+    control.available.push(id)
+    control.availableMap[id] = id
+    control.availableInfo[id] = nadOptionDescription(nad)
+  })
+  control.available.sort((left, right) => left.localeCompare(right))
+}
+
+export const LOAD_NETWORK_ATTACHMENTS = (t) => ({
+  query: () => listNetworkAttachmentDefinitions().promise,
+  emptyDesc: t('No networks found.'),
+  loadingDesc: t('Loading networks...'),
+  setAvailable: setAvailableNetworkAttachments,
+})
 
 const getImageName = (image) => {
   return `img${image
@@ -515,14 +616,92 @@ export const yamlDoubleQuoted = (...args) => {
 const clusterNameFromTemplateObject = (templateObject) =>
   templateObject?.ManagedCluster?.[0]?.$raw?.metadata?.name || templateObject?.Cluster?.[0]?.$raw?.metadata?.name
 
+const findKubeVirtMachineTemplate = (templateObject, expectedName) => {
+  const templates = templateObject?.KubevirtMachineTemplate
+  if (!expectedName || !Array.isArray(templates)) {
+    return undefined
+  }
+  return templates.find((item) => item?.$raw?.metadata?.name === expectedName)
+}
+
+// Prefer OACP infrastructureRef, else exact <cluster>-controlplane (not a suffix —
+// workers can be named *-controlplane and would falsely match endsWith).
+const controlPlaneMachineTemplateName = (templateObject) => {
+  const clusterName = clusterNameFromTemplateObject(templateObject)
+  const infrastructureRefName =
+    templateObject?.OpenshiftAssistedControlPlane?.[0]?.$raw?.spec?.machineTemplate?.infrastructureRef?.name
+  return infrastructureRefName || (clusterName ? `${clusterName}-controlplane` : undefined)
+}
+
+const controlPlaneMachineTemplate = (templateObject) =>
+  findKubeVirtMachineTemplate(templateObject, controlPlaneMachineTemplateName(templateObject))
+
+const machineNetworks = (template) => {
+  const networks = template?.$raw?.spec?.template?.spec?.virtualMachineTemplate?.spec?.template?.spec?.networks
+  return Array.isArray(networks) ? networks : undefined
+}
+
+const assistedControlPlaneConfig = (templateObject) =>
+  templateObject?.OpenshiftAssistedControlPlane?.[0]?.$raw?.spec?.config
+
+const hasApiVips = (templateObject) => {
+  const apiVIPs = assistedControlPlaneConfig(templateObject)?.apiVIPs
+  return Array.isArray(apiVIPs) && apiVIPs.length > 0
+}
+
+/** Bridge when the install config lists API VIPs. There is no networkingMode key. */
+export const reverseNetworkingMode = (control, templateObject) => {
+  const next = hasApiVips(templateObject) ? 'bridge' : 'pod'
+  if (control.active !== next) {
+    control.active = next
+  }
+  return control
+}
+
+/** Pod mode follows the YAML flag. Bridge YAML is forced on, so leave the switch alone. */
+export const reverseEnableCCM = (control, templateObject) => {
+  if (hasApiVips(templateObject)) {
+    return control
+  }
+  const enabled = assistedControlPlaneConfig(templateObject)?.cloudControllerManager?.enabled
+  if (typeof enabled === 'boolean' && control.active !== enabled) {
+    control.active = enabled
+  }
+  return control
+}
+
+/** Primary Multus name from the control-plane machine template. */
+export const reverseBridgeNetworkName = (control, templateObject) => {
+  const networks = machineNetworks(controlPlaneMachineTemplate(templateObject))
+  if (!networks) {
+    return control
+  }
+  const networkName = networks.find((network) => network?.name === 'default')?.multus?.networkName
+  if (networkName && networkName !== control.active) {
+    control.active = networkName
+  }
+  return control
+}
+
+/** Secondary Multus name from the control-plane machine template. Clear it when that NIC is gone. */
+export const reverseSecondaryNetworkName = (control, templateObject) => {
+  const networks = machineNetworks(controlPlaneMachineTemplate(templateObject))
+  if (!networks) {
+    return control
+  }
+  const networkName = networks.find((network) => network?.name === 'secondary')?.multus?.networkName || ''
+  if (control.active !== networkName) {
+    control.active = networkName
+  }
+  return control
+}
+
 /** Reverse storage class from a CAPOA/CAPK KubevirtMachineTemplate (Standalone). */
 export const reverseKubeVirtMachineStorageClass = (control, templateObject) => {
   const templates = templateObject?.KubevirtMachineTemplate
   if (!Array.isArray(templates) || templates.length === 0) {
     return control
   }
-
-  const getTemplateName = (item) => item?.$raw?.metadata?.name
 
   let matchedTemplate
   const groupControls = control.groupControlData
@@ -531,19 +710,10 @@ export const reverseKubeVirtMachineStorageClass = (control, templateObject) => {
     const clusterName = clusterNameFromTemplateObject(templateObject)
     if (workerGroupName && clusterName) {
       // Match the exact name the template emits (including truncated+hashed labels).
-      const expected = toK8sDnsLabel(clusterName, workerGroupName)
-      matchedTemplate = templates.find((item) => getTemplateName(item) === expected)
+      matchedTemplate = findKubeVirtMachineTemplate(templateObject, toK8sDnsLabel(clusterName, workerGroupName))
     }
   } else {
-    // Prefer OACP infrastructureRef, else exact <cluster>-controlplane (not a suffix —
-    // workers can be named *-controlplane and would falsely match endsWith).
-    const clusterName = clusterNameFromTemplateObject(templateObject)
-    const infrastructureRefName =
-      templateObject?.OpenshiftAssistedControlPlane?.[0]?.$raw?.spec?.machineTemplate?.infrastructureRef?.name
-    const expected = infrastructureRefName || (clusterName ? `${clusterName}-controlplane` : undefined)
-    if (expected) {
-      matchedTemplate = templates.find((item) => getTemplateName(item) === expected)
-    }
+    matchedTemplate = controlPlaneMachineTemplate(templateObject)
   }
 
   if (!matchedTemplate) {

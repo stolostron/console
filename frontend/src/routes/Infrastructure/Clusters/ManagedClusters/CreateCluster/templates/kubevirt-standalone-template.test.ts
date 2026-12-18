@@ -74,12 +74,85 @@ describe('kubevirt-standalone-template', () => {
 
     const kvCluster = docs.find((d) => d.kind === 'KubevirtCluster')
     expect(kvCluster?.spec?.infraClusterSecretRef).toBeUndefined()
+    expect(docs.some((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')).toBe(false)
 
     const machine = docs.find((d) => d.kind === 'KubevirtMachineTemplate')
     expect(machine?.spec?.template?.spec?.virtualMachineTemplate?.spec?.template?.spec?.networks?.[0]).toEqual({
       name: 'default',
       pod: {},
     })
+    expect(oacp?.spec?.config?.apiVIPs).toBeUndefined()
+    expect(oacp?.spec?.config?.machineNetwork).toBeUndefined()
+  })
+
+  it('renders Multus and VIP fields for bridge networking', () => {
+    const yaml = template({
+      ...baseContext,
+      isBridgeNetworking: true,
+      apiVIP: '192.168.10.10',
+      ingressVIP: '192.168.10.11',
+      machineNetworkCidr: '192.168.10.0/24',
+      bridgeNetworkName: 'tenant/vlan',
+      ovnMtu: '1300',
+      genevePort: '9880',
+      workerGroups: [
+        {
+          workerGroupName: 'workers',
+          workerReplicas: '1',
+          workerCores: '4',
+          workerMemory: '8',
+          workerDiskSize: '100',
+          workerStorageClass: 'ocs-storagecluster-ceph-rbd',
+        },
+      ],
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.config?.apiVIPs).toEqual(['192.168.10.10'])
+    expect(oacp?.spec?.config?.ingressVIPs).toEqual(['192.168.10.11'])
+    expect(oacp?.spec?.config?.machineNetwork).toEqual([{ cidr: '192.168.10.0/24' }])
+    expect(oacp?.spec?.config?.network?.ovnKubernetes).toBeUndefined()
+    expect(oacp?.spec?.config?.cloudControllerManager?.enabled).toBe(true)
+
+    const machines = docs.filter((d) => d.kind === 'KubevirtMachineTemplate')
+    expect(machines).toHaveLength(2)
+    for (const machine of machines) {
+      expect(machine.spec?.template?.spec?.virtualMachineTemplate?.spec?.template?.spec?.networks?.[0]).toEqual({
+        name: 'default',
+        multus: { networkName: 'tenant/vlan' },
+      })
+    }
+  })
+
+  it('emits OVN, load balancer, CSI, and an optional secondary NIC for pod networking', () => {
+    const yaml = template({
+      ...baseContext,
+      ovnMtu: '1300',
+      genevePort: '9880',
+      enableCCM: true,
+      enableCSI: true,
+      csiStorageClass: 'ocs-storagecluster-ceph-rbd',
+      secondaryNetworkName: 'storage-network',
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.config?.apiVIPs).toBeUndefined()
+    expect(oacp?.spec?.config?.network?.ovnKubernetes).toEqual({ mtu: 1300, genevePort: 9880 })
+    expect(oacp?.spec?.config?.cloudControllerManager?.enabled).toBe(true)
+    expect(oacp?.spec?.config?.csiDriver).toEqual({
+      enabled: true,
+      infraStorageClass: 'ocs-storagecluster-ceph-rbd',
+    })
+    const machine = docs.find((d) => d.kind === 'KubevirtMachineTemplate')
+    const spec = machine?.spec?.template?.spec?.virtualMachineTemplate?.spec?.template?.spec
+    expect(spec?.networks).toEqual([
+      { name: 'default', pod: {} },
+      { name: 'secondary', multus: { networkName: 'storage-network' } },
+    ])
+    expect(spec?.domain?.devices?.interfaces).toEqual([
+      { bridge: {}, name: 'default' },
+      { bridge: {}, name: 'secondary' },
+    ])
   })
 
   it('includes infra credentials and worker MachineDeployments when provided', () => {
@@ -102,6 +175,11 @@ describe('kubevirt-standalone-template', () => {
     })
     const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
     expect(docs.some((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')).toBe(true)
+    const kvCluster = docs.find((d) => d.kind === 'KubevirtCluster')
+    expect(kvCluster?.spec?.infraClusterSecretRef).toEqual({
+      name: 'infra-cluster-credentials',
+      namespace: 'demo-sno',
+    })
     expect(docs.some((d) => d.kind === 'MachineDeployment')).toBe(true)
     expect(docs.some((d) => d.kind === 'OpenshiftAssistedConfigTemplate')).toBe(true)
 
@@ -126,19 +204,24 @@ describe('kubevirt-standalone-template', () => {
     }
   })
 
-  it('does not emit infra credentials when kubeconfig is set without externalInfraNamespace', () => {
+  it('emits infra credentials without an external namespace and does not set infraClusterSecretRef', () => {
     const yaml = template({
       ...baseContext,
       kubeconfig: 'dummy-kubeconfig-contents',
     })
     const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
-    expect(docs.some((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')).toBe(false)
+    const secret = docs.find((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')
+    expect(secret?.stringData?.kubeconfig).toContain('dummy-kubeconfig-contents')
+    const kvCluster = docs.find((d) => d.kind === 'KubevirtCluster')
+    expect(kvCluster?.spec?.infraClusterSecretRef).toBeUndefined()
   })
 
   it('quotes storage class names that YAML would otherwise coerce', () => {
     const yaml = template({
       ...baseContext,
       cpStorageClass: 'true',
+      enableCSI: true,
+      csiStorageClass: 'on',
       workerGroups: [
         {
           workerGroupName: 'workers',
@@ -160,6 +243,9 @@ describe('kubevirt-standalone-template', () => {
     expect(storageNames).toEqual(['true', '123'])
     expect(typeof storageNames[0]).toBe('string')
     expect(typeof storageNames[1]).toBe('string')
+    const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.config?.csiDriver?.infraStorageClass).toBe('on')
+    expect(typeof oacp?.spec?.config?.csiDriver?.infraStorageClass).toBe('string')
   })
 
   it('serializes multi-line SSH through generateSourceFromTemplate without deferred snippets', () => {
