@@ -33,14 +33,14 @@ const PULL_SECRET_NOT_SELECTED = 'Not selected'
 const PULL_SECRET_FROM_CREDENTIAL = 'From {{name}}'
 const PULL_SECRET_MISSING = 'This credential has no pull secret.'
 
-/** Secret name the standalone template writes for an external infrastructure kubeconfig. */
+/** Secret name the standalone template writes when the credential includes a kubeconfig. */
 const INFRA_CREDENTIAL_SECRET_NAME = 'infra-cluster-credentials'
 
-/** True when the template also writes infra-cluster-credentials in the cluster namespace. */
+/** True when the template writes infra-cluster-credentials in the cluster namespace. */
 const emitsInfraCredentialSecret = (controlData = []) => {
   const connection = getControlByID(controlData, 'connection')
   const replacements = connection?.availableMap?.[connection.active]?.replacements
-  return Boolean(replacements?.kubeconfig && replacements?.externalInfraNamespace)
+  return Boolean(replacements?.kubeconfig)
 }
 
 const credentialPullSecret = (controlData = []) => {

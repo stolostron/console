@@ -5,9 +5,20 @@ import { cloneElement } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { axe } from 'jest-axe'
+import Handlebars from 'handlebars'
 import i18next from 'i18next'
+import jsyaml from 'js-yaml'
 import { getControlDataKubeVirtStandalone } from './ControlDataKubeVirtStandalone'
-import { reverseKubeVirtMachineStorageClass, setAvailableStorageClasses } from './ControlDataHelpers'
+import {
+  isBridgeOrLocalnetNad,
+  reverseKubeVirtMachineStorageClass,
+  setAvailableNetworkAttachments,
+  setAvailableStorageClasses,
+  toK8sDnsLabel,
+  yamlDoubleQuoted,
+} from './ControlDataHelpers'
+import { generateSourceFromTemplate } from '../../../../../../components/TemplateEditor/utils/refresh-source-from-templates'
+import kubevirtStandaloneTemplate from '../templates/kubevirt-standalone-template.hbs'
 import { getControlByID } from '../../../../../../lib/temptifly-utils'
 import { getMaxEnabledStepIndex } from '../../../../../../components/TemplateEditor/utils/controlPredicates'
 import { cloneControlData, initializeControls } from '../../../../../../components/TemplateEditor/utils/source-utils'
@@ -346,7 +357,330 @@ describe('getControlDataKubeVirtStandalone review wiring', () => {
     expect(getControlByID(controlData, 'networkingMode').name).toBe('Networking mode')
   })
 
-  it('rejects infra-cluster-credentials only when external infrastructure credentials are emitted', async () => {
+  it('enables bridge fields only in bridge mode and rejects a VIP outside the machine network', () => {
+    const controlData = getControlData()
+    const mode = getControlByID(controlData, 'networkingMode')
+    const cidr = getControlByID(controlData, 'machineNetworkCidr')
+    const apiVip = getControlByID(controlData, 'apiVIP')
+    const ingressVip = getControlByID(controlData, 'ingressVIP')
+    const networkName = getControlByID(controlData, 'bridgeNetworkName')
+
+    const ovnMtu = getControlByID(controlData, 'ovnMtu')
+    const genevePort = getControlByID(controlData, 'genevePort')
+    const advancedNetworkTitle = getControlByID(controlData, 'advancedNetworkTitle')
+    const enableCCM = getControlByID(controlData, 'enableCCM')
+    const enableCSI = getControlByID(controlData, 'enableCSI')
+    expect(mode.availableMap.bridge.disabled).toBeUndefined()
+    for (const control of [cidr, apiVip, ingressVip, networkName]) {
+      expect(control.hidden(control, controlData)).toBe(true)
+    }
+    for (const control of [ovnMtu, genevePort, advancedNetworkTitle]) {
+      expect(control.hidden(control, controlData)).toBe(false)
+    }
+    expect(enableCCM.variant).toBe('switch')
+    expect(enableCCM.switchTitle).toBe('Load balancer integration')
+    expect(enableCCM.hidden(enableCCM, controlData)).toBe(false)
+    expect(enableCSI.variant).toBe('switch')
+    expect(enableCSI.switchTitle).toBe('Persistent storage')
+
+    mode.active = 'bridge'
+    for (const control of [cidr, apiVip, ingressVip, networkName]) {
+      expect(control.hidden(control, controlData)).toBe(false)
+    }
+    for (const control of [ovnMtu, genevePort, advancedNetworkTitle]) {
+      expect(control.hidden(control, controlData)).toBe(true)
+    }
+    expect(enableCCM.hidden(enableCCM, controlData)).toBe(true)
+    expect(enableCCM.active).toBe(true)
+    expect(enableCSI.hidden).toBeUndefined()
+
+    cidr.active = '192.168.10.0/24'
+    ingressVip.active = '192.168.10.11'
+    expect(apiVip.validation.contextTester('10.0.0.5', controlData, {}, t)).toContain('192.168.10.0/24')
+    expect(apiVip.validation.contextTester('192.168.10.10', controlData, {}, t)).toBeUndefined()
+    cidr.active = '2001:db8::/32'
+    ingressVip.active = '2001:0db8:0000:0000:0000:0000:0000:0001'
+    expect(apiVip.validation.contextTester('2001:db8::1', controlData, {}, t)).toMatch(/different/)
+    ingressVip.active = '2001:db8::2'
+    expect(apiVip.validation.contextTester('2001:db8::1', controlData, {}, t)).toBeUndefined()
+    cidr.active = '192.168.10.0/24'
+    ingressVip.active = '192.168.10.11'
+
+    getControlByID(controlData, 'clusterName').active = 'virt-cluster-01'
+    getControlByID(controlData, 'baseDomain').active = 'apps.example.com'
+    expect(apiVip.info(apiVip, controlData, t)).toContain('api.virt-cluster-01.apps.example.com')
+    expect(apiVip.info(apiVip, controlData, t)).toMatch(/A or AAAA/)
+    expect(ingressVip.info(ingressVip, controlData, t)).toMatch(/A or AAAA/)
+    expect(cidr.tip).toMatch(/A or AAAA/)
+
+    networkName.available = ['tenant/vlan']
+    expect(networkName.type).toBe('combobox')
+    expect(networkName.creatable).toBe(false)
+    expect(networkName.validation.contextTester('tenant/vlan', controlData, {}, t)).toBeUndefined()
+    expect(networkName.validation.contextTester('a/b/c', controlData, {}, t)).toBeTruthy()
+
+    apiVip.exception = 'stale'
+    mode.active = 'pod'
+    mode.onSelect(mode, controlData)
+    expect(apiVip.exception).toBeUndefined()
+    expect(cidr.hidden(cidr, controlData)).toBe(true)
+    expect(ovnMtu.hidden(ovnMtu, controlData)).toBe(false)
+    expect(genevePort.hidden(genevePort, controlData)).toBe(false)
+    expect(ovnMtu.active).toBe('1300')
+    expect(genevePort.active).toBe('9880')
+    expect(ovnMtu.info).toBe('Recommended default of 1300, adjusted for OVN encapsulation.')
+    expect(genevePort.info).toBe('Recommended default of 9880.')
+    expect(ovnMtu.formRow).toBe('ovnSettings')
+    expect(genevePort.formRow).toBe('ovnSettings')
+    expect(getControlByID(controlData, 'bridgeNetworkingTitle').tooltip).toContain('Technical terms')
+    expect(getControlByID(controlData, 'bridgeNetworkingTitle').info).toBeUndefined()
+    expect(networkName.tooltip).toBeUndefined()
+    expect(networkName.tip).toContain('CUDN is not supported')
+    expect(apiVip.formRow).toBe('bridgeVips')
+    expect(ingressVip.formRow).toBe('bridgeVips')
+    expect(enableCCM.hidden(enableCCM, controlData)).toBe(false)
+    expect(enableCCM.active).toBe(true)
+    enableCCM.active = false
+    mode.active = 'bridge'
+    mode.onSelect(mode, controlData)
+    expect(enableCCM.active).toBe(false)
+    expect(enableCCM.hidden(enableCCM, controlData)).toBe(true)
+    mode.active = 'pod'
+    mode.onSelect(mode, controlData)
+    expect(enableCCM.active).toBe(false)
+    expect(enableCCM.hidden(enableCCM, controlData)).toBe(false)
+    expect(enableCSI.active).toBe(true)
+    expect(getControlByID(controlData, 'csiStorageClass').reverse).toBe(
+      'OpenshiftAssistedControlPlane[0].spec.config.csiDriver.infraStorageClass'
+    )
+    expect(getControlByID(controlData, 'csiStorageClass').hidden({}, controlData)).toBe(false)
+    getControlByID(controlData, 'enableCSI').active = false
+    expect(getControlByID(controlData, 'csiStorageClass').hidden({}, controlData)).toBe(true)
+    const secondary = getControlByID(controlData, 'secondaryNetworkName')
+    const disclosure = getControlByID(controlData, 'secondaryNetworkDisclosure')
+    const removeSecondary = getControlByID(controlData, 'removeSecondaryNetwork')
+    expect(disclosure.type).toBe('disclosure')
+    expect(disclosure.title).toBe('Choose secondary network')
+    expect(disclosure.collapsedTitle).toBe('Add secondary network')
+    expect(disclosure.collapsed).toBe(false)
+    const clusterCidrIndex = controlData.findIndex(({ id }) => id === 'clusterNetworkCidr')
+    const serviceCidrIndex = controlData.findIndex(({ id }) => id === 'serviceNetworkCidr')
+    const disclosureIndex = controlData.findIndex(({ id }) => id === 'secondaryNetworkDisclosure')
+    expect(clusterCidrIndex).toBeLessThan(serviceCidrIndex)
+    expect(serviceCidrIndex).toBeLessThan(disclosureIndex)
+    expect(secondary.disclosure).toBe('secondaryNetworkDisclosure')
+    expect(secondary.hidden).toBeUndefined()
+    expect(secondary.validation.required).toBe(false)
+    expect(secondary.validation.contextTester('', controlData, {}, t)).toBeUndefined()
+    expect(removeSecondary.hidden(removeSecondary, controlData)).toBe(true)
+    secondary.active = 'tenant/vlan'
+    secondary.exception = 'stale'
+    expect(removeSecondary.hidden(removeSecondary, controlData)).toBe(false)
+    removeSecondary.onSelect(removeSecondary, controlData)
+    expect(secondary.active).toBe('')
+    expect(secondary.exception).toBeUndefined()
+    expect(removeSecondary.hidden(removeSecondary, controlData)).toBe(true)
+  })
+
+  it('reads the CSI storage class from infraStorageClass instead of the VM disk class', () => {
+    const liveControls = initializeControls(
+      cloneControlData(getControlData()),
+      { forceUpdate() {}, currentData: () => [] },
+      () => {},
+      t
+    )
+    const csiStorageClass = getControlByID(liveControls, 'csiStorageClass')
+    csiStorageClass.active = 'previous'
+    csiStorageClass.reverse(csiStorageClass, {
+      ManagedCluster: [{ $raw: { metadata: { name: 'demo' } } }],
+      KubevirtMachineTemplate: [
+        {
+          $raw: { metadata: { name: 'demo-controlplane' } },
+          $synced: {
+            spec: {
+              $v: {
+                template: {
+                  $v: {
+                    spec: {
+                      $v: {
+                        virtualMachineTemplate: {
+                          $v: {
+                            spec: {
+                              $v: {
+                                dataVolumeTemplates: {
+                                  $v: [
+                                    {
+                                      $v: {
+                                        spec: {
+                                          $v: {
+                                            storage: { $v: { storageClassName: { $v: 'disk-class' } } },
+                                          },
+                                        },
+                                      },
+                                    },
+                                  ],
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+      OpenshiftAssistedControlPlane: [
+        {
+          $synced: {
+            spec: {
+              $v: {
+                config: {
+                  $v: {
+                    csiDriver: { $v: { infraStorageClass: { $v: 'csi-class' } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+    })
+    expect(csiStorageClass.active).toBe('csi-class')
+  })
+
+  it('syncs networking YAML edits onto the form controls', () => {
+    const liveControls = initializeControls(
+      cloneControlData(getControlData()),
+      { forceUpdate() {}, currentData: () => [] },
+      () => {},
+      t
+    )
+    const ovnMtu = getControlByID(liveControls, 'ovnMtu')
+    ovnMtu.reverse(ovnMtu, {
+      OpenshiftAssistedControlPlane: [
+        {
+          $synced: {
+            spec: {
+              $v: {
+                config: {
+                  $v: {
+                    network: {
+                      $v: {
+                        ovnKubernetes: { $v: { mtu: { $v: 1400 } } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+    })
+    expect(ovnMtu.active).toBe(1400)
+
+    const machine = (name, primary, secondary) => ({
+      $raw: {
+        metadata: { name },
+        spec: {
+          template: {
+            spec: {
+              virtualMachineTemplate: {
+                spec: {
+                  template: {
+                    spec: {
+                      networks: [
+                        { name: 'default', multus: { networkName: primary } },
+                        ...(secondary ? [{ name: 'secondary', multus: { networkName: secondary } }] : []),
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+    const bridgeDocument = {
+      ManagedCluster: [{ $raw: { metadata: { name: 'demo' } } }],
+      OpenshiftAssistedControlPlane: [
+        {
+          $raw: {
+            spec: {
+              config: {
+                apiVIPs: ['192.168.10.10'],
+                cloudControllerManager: { enabled: true },
+              },
+              machineTemplate: { infrastructureRef: { name: 'demo-controlplane' } },
+            },
+          },
+        },
+      ],
+      KubevirtMachineTemplate: [
+        machine('demo-workers', 'worker/vlan', 'worker-secondary'),
+        machine('demo-controlplane', 'tenant/vlan'),
+      ],
+    }
+    const mode = getControlByID(liveControls, 'networkingMode')
+    const enableCCM = getControlByID(liveControls, 'enableCCM')
+    const bridgeNetwork = getControlByID(liveControls, 'bridgeNetworkName')
+    const secondary = getControlByID(liveControls, 'secondaryNetworkName')
+    mode.active = 'pod'
+    enableCCM.active = false
+    bridgeNetwork.active = ''
+    secondary.active = 'stale-secondary'
+    mode.reverse(mode, bridgeDocument)
+    enableCCM.reverse(enableCCM, bridgeDocument)
+    bridgeNetwork.reverse(bridgeNetwork, bridgeDocument)
+    secondary.reverse(secondary, bridgeDocument)
+    expect(mode.active).toBe('bridge')
+    expect(enableCCM.active).toBe(false)
+    expect(bridgeNetwork.active).toBe('tenant/vlan')
+    expect(secondary.active).toBe('')
+
+    enableCCM.active = true
+    enableCCM.reverse(enableCCM, {
+      OpenshiftAssistedControlPlane: [{ $raw: { spec: { config: { cloudControllerManager: { enabled: false } } } } }],
+    })
+    expect(enableCCM.active).toBe(false)
+  })
+
+  it('emits bridge VIPs, Multus, and an enabled cloud controller from the factory controls', () => {
+    Handlebars.registerHelper('and', (left, right) => left && right)
+    Handlebars.registerHelper('or', (...args) => args.slice(0, -1).some(Boolean))
+    Handlebars.registerHelper('toK8sDnsLabel', toK8sDnsLabel)
+    Handlebars.registerHelper('yamlDoubleQuoted', yamlDoubleQuoted)
+    const controlData = getControlData()
+    getControlByID(controlData, 'clusterName').active = 'virt-cluster-01'
+    getControlByID(controlData, 'namespace').active = 'virt-cluster-01'
+    getControlByID(controlData, 'networkingMode').active = 'bridge'
+    getControlByID(controlData, 'bridgeNetworkName').active = 'tenant/vlan'
+    getControlByID(controlData, 'apiVIP').active = '192.168.10.10'
+    getControlByID(controlData, 'ingressVIP').active = '192.168.10.11'
+    getControlByID(controlData, 'machineNetworkCidr').active = '192.168.10.0/24'
+    getControlByID(controlData, 'enableCCM').active = false
+    const template = Handlebars.compile(kubevirtStandaloneTemplate)
+    const { templateYAML } = generateSourceFromTemplate(template, controlData, [])
+    const docs = jsyaml.loadAll(templateYAML).filter(Boolean)
+    const controlPlane = docs.find((doc) => doc.kind === 'OpenshiftAssistedControlPlane')
+    expect(controlPlane.spec.config.apiVIPs).toEqual(['192.168.10.10'])
+    expect(controlPlane.spec.config.ingressVIPs).toEqual(['192.168.10.11'])
+    expect(controlPlane.spec.config.cloudControllerManager.enabled).toBe(true)
+    expect(controlPlane.spec.config.network?.ovnKubernetes).toBeUndefined()
+    const machines = docs.filter((doc) => doc.kind === 'KubevirtMachineTemplate')
+    expect(machines.length).toBeGreaterThan(0)
+    for (const machine of machines) {
+      const networks = machine.spec.template.spec.virtualMachineTemplate.spec.template.spec.networks
+      expect(networks[0]).toEqual({ name: 'default', multus: { networkName: 'tenant/vlan' } })
+    }
+  })
+
+  it('rejects infra-cluster-credentials when the credential has a kubeconfig', async () => {
     const user = userEvent.setup()
     const controlData = getControlData()
     const pullSecret = getControlByID(controlData, 'pullSecret')
@@ -373,8 +707,12 @@ describe('getControlDataKubeVirtStandalone review wiring', () => {
     expect(validate('infra-cluster-credentials')[0].text).toMatch(/reserved/)
 
     delete replacements.externalInfraNamespace
+    expect(validate('infra-cluster-credentials')[0].text).toMatch(/reserved/)
+
+    delete replacements.kubeconfig
     expect(validate('infra-cluster-credentials')).toEqual([])
 
+    replacements.kubeconfig = 'apiVersion: v1'
     replacements.externalInfraNamespace = 'vms'
     pullSecret.pullSecretNameDraft = 'infra-cluster-credentials'
     render(
@@ -425,6 +763,28 @@ describe('getControlDataKubeVirtStandalone review wiring', () => {
 
     expect(validate('infra-cluster-credentials')[0].text).toMatch(/reserved/)
     expect(validate('pull-secret')).toEqual([])
+  })
+
+  it('requires an infrastructure kubeconfig when load balancer, storage, or bridge networking is on', () => {
+    const controlData = getControlData()
+    const mode = getControlByID(controlData, 'networkingMode')
+    const connection = getControlByID(controlData, 'connection')
+    const enableCCM = getControlByID(controlData, 'enableCCM')
+    const enableCSI = getControlByID(controlData, 'enableCSI')
+    const message = /kubeconfig/
+
+    expect(mode.validation.contextTester('pod', controlData)).toMatch(message)
+
+    connection.availableMap = { cred: { replacements: { kubeconfig: 'apiVersion: v1' } } }
+    connection.active = 'cred'
+    expect(mode.validation.contextTester('pod', controlData)).toBeUndefined()
+
+    delete connection.availableMap.cred.replacements.kubeconfig
+    enableCCM.active = false
+    enableCSI.active = false
+    expect(mode.validation.contextTester('bridge', controlData)).toMatch(message)
+
+    expect(mode.validation.contextTester('pod', controlData)).toBeUndefined()
   })
 
   it('rejects reserved worker group name controlplane', () => {
@@ -566,13 +926,95 @@ describe('getControlDataKubeVirtStandalone review wiring', () => {
     expect(rows[0].desc).toMatch(/12/)
   })
 
+  it('lists bridge and localnet networks and skips CUDN', () => {
+    const localnet = {
+      metadata: { name: 'tenant-localnet', namespace: 'infra' },
+      spec: { config: JSON.stringify({ type: 'ovn-k8s-cni-overlay', topology: 'localnet' }) },
+    }
+    const bridge = {
+      metadata: { name: 'br-eth0', namespace: 'infra' },
+      spec: { config: JSON.stringify({ type: 'bridge', bridge: 'br-eth0' }) },
+    }
+    const cudn = {
+      metadata: {
+        name: 'cudn-net',
+        namespace: 'infra',
+        ownerReferences: [{ kind: 'ClusterUserDefinedNetwork' }],
+      },
+      spec: { config: JSON.stringify({ type: 'ovn-k8s-cni-overlay', topology: 'localnet' }) },
+    }
+    expect(isBridgeOrLocalnetNad(localnet)).toBe(true)
+    expect(isBridgeOrLocalnetNad(bridge)).toBe(true)
+    expect(isBridgeOrLocalnetNad(cudn)).toBe(false)
+    expect(isBridgeOrLocalnetNad({ metadata: { name: 'broken' }, spec: { config: '{bad' } })).toBe(false)
+    expect(isBridgeOrLocalnetNad({ metadata: {} })).toBe(false)
+
+    const control = { nadFilter: 'bridge', available: [] }
+    setAvailableNetworkAttachments(control, { data: [cudn, bridge, localnet] })
+    expect(control.available).toEqual(['infra/br-eth0', 'infra/tenant-localnet'])
+    expect(control.availableInfo['infra/tenant-localnet']).toBe('VLAN-backed localnet')
+
+    const loading = { available: [] }
+    setAvailableNetworkAttachments(loading, { loading: true })
+    expect(loading.isLoading).toBe(true)
+
+    const failed = { available: [] }
+    setAvailableNetworkAttachments(failed, { error: new Error('list failed') })
+    expect(failed.isFailed).toBe(true)
+
+    const secondary = { available: [] }
+    setAvailableNetworkAttachments(secondary, { data: [cudn, bridge, { metadata: { name: 'no-ns' } }] })
+    expect(secondary.available).toEqual(['infra/br-eth0', 'no-ns'])
+  })
+
+  it('validates OVN ranges, secondary networks, and clearing CSI or secondary selections', () => {
+    const controlData = getControlData()
+    const ovnMtu = getControlByID(controlData, 'ovnMtu')
+    const genevePort = getControlByID(controlData, 'genevePort')
+    const enableCSI = getControlByID(controlData, 'enableCSI')
+    const csiStorageClass = getControlByID(controlData, 'csiStorageClass')
+    const secondary = getControlByID(controlData, 'secondaryNetworkName')
+    const removeSecondary = getControlByID(controlData, 'removeSecondaryNetwork')
+    const ingressVip = getControlByID(controlData, 'ingressVIP')
+
+    expect(ovnMtu.validation.tester.test('1300')).toBe(true)
+    expect(ovnMtu.validation.tester.test('abc')).toBe(false)
+    expect(ovnMtu.validation.tester.test('500')).toBe(false)
+    expect(genevePort.validation.tester.test('9880')).toBe(true)
+    expect(genevePort.validation.tester.test('70000')).toBe(false)
+
+    secondary.available = ['tenant/vlan']
+    expect(secondary.validation.contextTester('tenant/vlan', controlData, {}, t)).toBeUndefined()
+    expect(secondary.validation.contextTester('missing/net', controlData, {}, t)).toMatch(/secondary network/)
+
+    csiStorageClass.exception = 'required'
+    enableCSI.active = false
+    enableCSI.onSelect(enableCSI, controlData)
+    expect(csiStorageClass.exception).toBeUndefined()
+
+    csiStorageClass.exception = 'required'
+    enableCSI.active = true
+    enableCSI.onSelect(enableCSI, controlData)
+    expect(csiStorageClass.exception).toBe('required')
+
+    secondary.active = 'tenant/vlan'
+    secondary.exception = 'stale'
+    removeSecondary.onSelect(removeSecondary, controlData)
+    expect(secondary.active).toBe('')
+    expect(secondary.exception).toBeUndefined()
+
+    getControlByID(controlData, 'clusterName').active = 'virt'
+    getControlByID(controlData, 'baseDomain').active = 'example.com'
+    expect(ingressVip.info(ingressVip, controlData, t)).toContain('*.apps.virt.example.com')
+  })
+
   it('explains the current standalone feature limits', () => {
     const alert = getControlByID(getControlData(), 'capoa-preview-alert')
     render(alert.component)
     expect(screen.getByText('Technology preview')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Standalone OpenShift on OpenShift Virtualization uses Cluster API (CAPOA and CAPK) with pod networking. Cloud controller manager and load balancer services are not enabled in this wizard. KubeVirt CSI stays disabled until volume expansion support is verified.'
+        'Standalone OpenShift on OpenShift Virtualization uses Cluster API (CAPOA and CAPK). Choose pod or bridge networking. Load balancer integration and persistent storage are configured under Networking and services.'
       )
     ).toBeInTheDocument()
   })

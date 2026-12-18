@@ -4,6 +4,7 @@ import { ExternalLinkAltIcon } from '@patternfly/react-icons'
 import { CreateCredentialModal } from '../../../../../../components/CreateCredentialModal'
 import {
   getCIDRValidator,
+  getIPValidator,
   getNumericGTValidator,
   getNumericValidator,
   VALIDATE_BASE_DNS_NAME_REQUIRED,
@@ -16,11 +17,16 @@ import {
   appendWarning,
   getSimplifiedImageName,
   LOAD_ETCD_CLASSES,
+  LOAD_NETWORK_ATTACHMENTS,
   LOAD_OCP_IMAGES,
   numberedControlNameFunction,
   onChangeConnection,
+  reverseBridgeNetworkName,
+  reverseEnableCCM,
   reverseImageSet,
   reverseKubeVirtMachineStorageClass,
+  reverseNetworkingMode,
+  reverseSecondaryNetworkName,
 } from './ControlDataHelpers'
 import {
   ControlPlaneSizeSummaryView,
@@ -57,6 +63,25 @@ const nextUniqueWorkerIndexedName = (existingNames = []) => {
 
 const pickUniqueWorkerGroupName = (preferred, existingNames = []) =>
   existingNames.includes(preferred) ? nextUniqueWorkerIndexedName(existingNames) : preferred
+
+const INFRA_KUBECONFIG_REQUIRED =
+  'This credential needs a kubeconfig to use load balancer integration, persistent storage, or bridge networking.'
+
+const credentialHasKubeconfig = (controlData = []) => {
+  const connection = getControlByID(controlData, 'connection')
+  const kubeconfig = connection?.availableMap?.[connection.active]?.replacements?.kubeconfig
+  return typeof kubeconfig === 'string' && kubeconfig.length > 0
+}
+
+/** Bridge YAML enables the load balancer even when that switch is off. */
+const infraFeaturesNeedKubeconfig = (mode, controlData = []) => {
+  if (mode === 'bridge') {
+    return true
+  }
+  const enableCCM = getControlByID(controlData, 'enableCCM')?.active
+  const enableCSI = getControlByID(controlData, 'enableCSI')?.active
+  return Boolean(enableCCM || enableCSI)
+}
 
 const getUniqueWorkerGroupNameValidator = (t) => ({
   required: true,
@@ -156,6 +181,87 @@ const onStandaloneImageChange = (control, controls) => {
   }
 }
 
+const BRIDGE_FIELD_IDS = ['bridgeNetworkName', 'apiVIP', 'ingressVIP', 'machineNetworkCidr']
+
+const getNetworkingMode = (controlData) => {
+  const active = getControlByID(controlData, 'networkingMode')?.active
+  return (Array.isArray(active) ? active[0] : active) || 'pod'
+}
+
+const clusterDnsHost = (controlData, record) => {
+  const clusterName = getControlByID(controlData, 'clusterName')?.active || '<name>'
+  const baseDomain = getControlByID(controlData, 'baseDomain')?.active || '<base domain>'
+  const prefix = record === 'ingress' ? '*.apps' : 'api'
+  return `${prefix}.${clusterName}.${baseDomain}`
+}
+
+const getIntegerRangeValidator = (t, min, max, message) => ({
+  required: true,
+  tester: {
+    test: (value) => {
+      if (!/^\d+$/.test(String(value ?? ''))) {
+        return false
+      }
+      const parsed = Number.parseInt(value, 10)
+      return parsed >= min && parsed <= max
+    },
+  },
+  notification: t(message),
+})
+
+const selectedNetworkValidator = (controlId, message) => ({
+  required: true,
+  contextTester: (active, controlData, _templateObjectMap, i18n) => {
+    const control = getControlByID(controlData, controlId)
+    if (!control?.available?.includes(active)) {
+      return i18n(message)
+    }
+    return undefined
+  },
+})
+
+const isBridgeFieldHidden = (_control, controlData) => getNetworkingMode(controlData) !== 'bridge'
+const isPodOnlyFieldHidden = (_control, controlData) => getNetworkingMode(controlData) !== 'pod'
+const isBridgeMode = (_control, controlData) => getNetworkingMode(controlData) === 'bridge'
+
+const clearBridgeFieldExceptions = (_control, controlData) => {
+  if (getNetworkingMode(controlData) === 'bridge') {
+    return
+  }
+  BRIDGE_FIELD_IDS.forEach((id) => {
+    const field = getControlByID(controlData, id)
+    if (field) {
+      field.exception = undefined
+    }
+  })
+}
+
+// getIPValidator subnet checks walk a group. Point that group at the sibling CIDR.
+// Sentinel id must not collide with a real control id on this wizard.
+const BRIDGE_NETWORK_GROUP_ID = '__bridgeNetworkGroup'
+
+const getBridgeVipValidator = (otherId) => {
+  const ipValidator = getIPValidator({
+    subnet: { controlID: 'machineNetworkCidr', groupID: BRIDGE_NETWORK_GROUP_ID },
+    differentFrom: [otherId],
+  })
+  return {
+    required: true,
+    contextTester: (active, controlData, templateObjectMap, i18n) => {
+      const cidrControl = getControlByID(controlData, 'machineNetworkCidr')
+      return ipValidator.contextTester(
+        active,
+        controlData.concat({
+          id: BRIDGE_NETWORK_GROUP_ID,
+          active: [[{ id: 'machineNetworkCidr', name: cidrControl?.name, active: cidrControl?.active }]],
+        }),
+        templateObjectMap,
+        i18n
+      )
+    },
+  }
+}
+
 const onControlPlaneTopologySelect = (control, controls) => {
   const topology = control.active
   const replicas = getControlByID(controls, 'controlPlaneReplicas')
@@ -245,9 +351,8 @@ const getClusterDetailsControls = (t, handleModalToggle, localCluster, includeKl
     component: (
       <Alert isInline variant="info" title={t('Technology preview')}>
         {t(
-          'Standalone OpenShift on OpenShift Virtualization uses Cluster API (CAPOA and CAPK) with pod networking. ' +
-            'Cloud controller manager and load balancer services are not enabled in this wizard. ' +
-            'KubeVirt CSI stays disabled until volume expansion support is verified.'
+          'Standalone OpenShift on OpenShift Virtualization uses Cluster API (CAPOA and CAPK). ' +
+            'Choose pod or bridge networking. Load balancer integration and persistent storage are configured under Networking and services.'
         )}
       </Alert>
     ),
@@ -736,7 +841,15 @@ const getNetworkingAndReviewControls = (t) => [
     type: 'cards',
     sort: false,
     active: 'pod',
-    validation: { required: true },
+    validation: {
+      required: true,
+      contextTester: (active, controlData) => {
+        if (!infraFeaturesNeedKubeconfig(active, controlData) || credentialHasKubeconfig(controlData)) {
+          return undefined
+        }
+        return t(INFRA_KUBECONFIG_REQUIRED)
+      },
+    },
     available: ['pod', 'bridge'],
     availableMap: {
       pod: {
@@ -747,12 +860,11 @@ const getNetworkingAndReviewControls = (t) => [
       bridge: {
         id: 'bridge',
         title: t('Bridge networking'),
-        text: t(
-          'Not available in this preview. Connect directly to your network with dedicated IP addresses and DNS records.'
-        ),
-        disabled: true,
+        text: t('Connect directly to your network. Requires two IP addresses and DNS records.'),
       },
     },
+    onSelect: clearBridgeFieldExceptions,
+    reverse: reverseNetworkingMode,
     tooltipHeader: t('Pod networking or bridge networking'),
     tooltip: (
       <p>
@@ -768,12 +880,166 @@ const getNetworkingAndReviewControls = (t) => [
       </p>
     ),
   },
+  // Template sentinel: true when networkingMode is bridge (drives Multus + VIP YAML).
+  {
+    id: 'isBridgeNetworking',
+    type: 'hidden',
+    active: false,
+    getActive: (_control, controlData) => getNetworkingMode(controlData) === 'bridge',
+  },
   {
     id: 'customizeNetworkingSection',
     type: 'section',
     title: t('Customize networking and services'),
     collapsable: true,
-    collapsed: true,
+    collapsed: false,
+  },
+  {
+    id: 'bridgeNetworkingTitle',
+    type: 'title',
+    title: t('Bridge networking (VIPs)'),
+    tooltip: t(
+      'Provide dedicated IP addresses for the cluster API and applications, plus the IP range used by cluster VMs. Technical terms: API VIP, Ingress VIP, and machine network CIDR.'
+    ),
+    hidden: isBridgeFieldHidden,
+  },
+  {
+    id: 'bridgeNetworkName',
+    name: t('Bridge network / localnet'),
+    tip: t('Select a pre-existing bridge network or localnet for cluster VMs. CUDN is not supported in Tech Preview.'),
+    type: 'combobox',
+    creatable: false,
+    nadFilter: 'bridge',
+    active: '',
+    available: [],
+    placeholder: t('Select a bridge network or localnet'),
+    fetchAvailable: LOAD_NETWORK_ATTACHMENTS(t),
+    hidden: isBridgeFieldHidden,
+    reverse: reverseBridgeNetworkName,
+    validation: selectedNetworkValidator('bridgeNetworkName', 'Select a bridge network or localnet.'),
+  },
+  {
+    id: 'apiVIP',
+    name: t('API VIP'),
+    formRow: 'bridgeVips',
+    info: (_control, controlData, i18n) =>
+      i18n('Create a DNS A or AAAA record for {{host}} → API VIP before installation.', {
+        host: clusterDnsHost(controlData, 'api'),
+      }),
+    type: 'text',
+    active: '',
+    placeholder: '192.168.1.100',
+    hidden: isBridgeFieldHidden,
+    reverse: 'OpenshiftAssistedControlPlane[0].spec.config.apiVIPs[0]',
+    validation: getBridgeVipValidator('ingressVIP'),
+  },
+  {
+    id: 'ingressVIP',
+    name: t('Ingress VIP'),
+    formRow: 'bridgeVips',
+    info: (_control, controlData, i18n) =>
+      i18n('Create a wildcard DNS A or AAAA record for {{host}} → Ingress VIP before installation.', {
+        host: clusterDnsHost(controlData, 'ingress'),
+      }),
+    type: 'text',
+    active: '',
+    placeholder: '192.168.1.101',
+    hidden: isBridgeFieldHidden,
+    reverse: 'OpenshiftAssistedControlPlane[0].spec.config.ingressVIPs[0]',
+    validation: getBridgeVipValidator('apiVIP'),
+  },
+  {
+    id: 'machineNetworkCidr',
+    name: t('Machine network CIDR'),
+    tip: t(
+      'In bridge mode, create both DNS A or AAAA records before installation. DNS resolution is checked after the VMs boot; the UI cannot verify it before creation.'
+    ),
+    type: 'text',
+    active: '',
+    placeholder: '192.168.1.0/24',
+    hidden: isBridgeFieldHidden,
+    reverse: 'OpenshiftAssistedControlPlane[0].spec.config.machineNetwork[0].cidr',
+    validation: getCIDRValidator(t),
+  },
+  {
+    id: 'advancedNetworkTitle',
+    type: 'title',
+    title: t('Advanced network settings'),
+    hidden: isPodOnlyFieldHidden,
+  },
+  {
+    id: 'ovnMtu',
+    name: t('OVN MTU'),
+    formRow: 'ovnSettings',
+    hidden: isPodOnlyFieldHidden,
+    info: t('Recommended default of 1300, adjusted for OVN encapsulation.'),
+    type: 'text',
+    active: '1300',
+    reverse: 'OpenshiftAssistedControlPlane[0].spec.config.network.ovnKubernetes.mtu',
+    validation: getIntegerRangeValidator(t, 576, 9000, 'Enter an integer from 576 to 9000.'),
+  },
+  {
+    id: 'genevePort',
+    name: t('Geneve port'),
+    formRow: 'ovnSettings',
+    hidden: isPodOnlyFieldHidden,
+    tooltip: t(
+      'Must differ from the infrastructure cluster default (usually 6081) so the new cluster and infrastructure cluster OVN overlays do not collide.'
+    ),
+    info: t('Recommended default of 9880.'),
+    type: 'text',
+    active: '9880',
+    reverse: 'OpenshiftAssistedControlPlane[0].spec.config.network.ovnKubernetes.genevePort',
+    validation: getIntegerRangeValidator(t, 1, 65535, 'Enter a port from 1 to 65535.'),
+  },
+  {
+    id: 'clusterServicesTitle',
+    type: 'title',
+    title: t('Cluster services'),
+    info: t('Choose whether the cluster uses infrastructure load balancers and persistent storage.'),
+  },
+  {
+    id: 'enableCCM',
+    name: t('Enable load balancer integration'),
+    switchTitle: t('Load balancer integration'),
+    type: 'checkbox',
+    variant: 'switch',
+    active: true,
+    hidden: isBridgeMode,
+    reverse: reverseEnableCCM,
+    tip: t(
+      'Make applications available through infrastructure load balancers. Technical component: KubeVirt cloud controller manager.'
+    ),
+  },
+  {
+    id: 'enableCSI',
+    name: t('Enable persistent storage'),
+    switchTitle: t('Persistent storage'),
+    type: 'checkbox',
+    variant: 'switch',
+    active: true,
+    tip: t('Keep application data after applications restart. Technical component: KubeVirt CSI driver.'),
+    onSelect: (_control, controlData) => {
+      if (getControlByID(controlData, 'enableCSI')?.active) {
+        return
+      }
+      const storageClass = getControlByID(controlData, 'csiStorageClass')
+      if (storageClass) {
+        storageClass.exception = undefined
+      }
+    },
+  },
+  {
+    ...createStorageClassControl(t)({
+      id: 'csiStorageClass',
+      name: 'Storage class',
+      tooltip:
+        'Choose where persistent application data is stored. The KubeVirt CSI driver uses this storage class from the infrastructure cluster.',
+      info: 'Choose where persistent application data is stored. The recommended option is selected automatically.',
+    }),
+    omitFromReview: false,
+    reverse: 'OpenshiftAssistedControlPlane[0].spec.config.csiDriver.infraStorageClass',
+    hidden: (_control, controlData) => !getControlByID(controlData, 'enableCSI')?.active,
   },
   {
     name: t('Cluster network CIDR'),
@@ -781,6 +1047,7 @@ const getNetworkingAndReviewControls = (t) => [
     id: 'clusterNetworkCidr',
     type: 'text',
     active: '10.132.0.0/14',
+    reverse: 'Cluster[0].spec.clusterNetwork.pods.cidrBlocks[0]',
     validation: getCIDRValidator(t),
   },
   {
@@ -789,24 +1056,57 @@ const getNetworkingAndReviewControls = (t) => [
     id: 'serviceNetworkCidr',
     type: 'text',
     active: '172.31.0.0/16',
+    reverse: 'Cluster[0].spec.clusterNetwork.services.cidrBlocks[0]',
     validation: getCIDRValidator(t),
   },
-  // CCM and load balancer stay off in this wizard. CNV-100118 and CNV-100829 are verified.
   {
-    id: 'enableCCM',
-    type: 'hidden',
-    active: false,
-  },
-  // CSI stays off until CNV-100656 is verified. CNV-100300 is closed.
-  {
-    id: 'enableCSI',
-    type: 'hidden',
-    active: false,
+    id: 'secondaryNetworkDisclosure',
+    type: 'disclosure',
+    title: t('Choose secondary network'),
+    collapsedTitle: t('Add secondary network'),
+    collapsable: true,
+    collapsed: false,
   },
   {
-    id: 'csiStorageClass',
-    type: 'hidden',
+    id: 'secondaryNetworkName',
+    name: t('Secondary network'),
+    disclosure: 'secondaryNetworkDisclosure',
+    type: 'combobox',
+    creatable: false,
     active: '',
+    available: [],
+    placeholder: t('Select a secondary network'),
+    fetchAvailable: LOAD_NETWORK_ATTACHMENTS(t),
+    reverse: reverseSecondaryNetworkName,
+    validation: {
+      required: false,
+      contextTester: (active, controlData, _templateObjectMap, i18n) => {
+        if (!active) {
+          return undefined
+        }
+        const control = getControlByID(controlData, 'secondaryNetworkName')
+        if (!control?.available?.includes(active)) {
+          return i18n('Select a secondary network.')
+        }
+        return undefined
+      },
+    },
+  },
+  {
+    id: 'removeSecondaryNetwork',
+    type: 'link',
+    name: t('Remove secondary network'),
+    variant: 'danger',
+    disclosure: 'secondaryNetworkDisclosure',
+    hidden: (_control, controlData) => !getControlByID(controlData, 'secondaryNetworkName')?.active,
+    onSelect: (_control, controlData) => {
+      const secondary = getControlByID(controlData, 'secondaryNetworkName')
+      if (!secondary) {
+        return
+      }
+      secondary.active = ''
+      secondary.exception = undefined
+    },
   },
   {
     id: 'review',
@@ -823,13 +1123,13 @@ const getNetworkingAndReviewControls = (t) => [
 
 /**
  * CAPOA + CAPK standalone (full-stack) OpenShift on OpenShift Virtualization.
- * MVP: pod networking only. CCM and load balancer stay off in this wizard.
- * KubeVirt CSI stays off until CNV-100656 is verified.
- * Bridge networking and day-2 install monitor are follow-up stories.
+ * Pod networking is the default. Bridge mode selects an existing NAD and
+ * collects API and Ingress VIPs plus a machine CIDR. OVN MTU and Geneve port
+ * apply only to pod networking. Load balancer integration, persistent storage,
+ * and an optional secondary network apply to both modes.
  *
  * Help stays as field tooltip popovers. Step guidance is plain text under the
- * wizard title. Deferred vs prototype: Bridge VIP fields, Geneve/MTU, CCM/LB,
- * CSI, secondary nets, install monitor, day-2 scale.
+ * wizard title. Deferred vs prototype: install monitor, day-2 scale.
  */
 export const getControlDataKubeVirtStandalone = (
   t,
