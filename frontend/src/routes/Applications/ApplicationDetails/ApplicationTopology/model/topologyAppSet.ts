@@ -276,7 +276,6 @@ export async function getAppSetTopology(
 
   const clusterId = addClusters(
     clusterParentId,
-    undefined,
     source,
     activeClusters ?? allClusterNames,
     (appSetClusters || []) as any,
@@ -439,15 +438,7 @@ async function getAppSetResources(application: ApplicationModel) {
 
     const applications = appsetSearchResult.data?.searchResult?.[0]?.items
     // Filter out excluded kinds from related results
-    const excludedKinds = new Set([
-      'application',
-      'applicationset',
-      'cluster',
-      'subscription',
-      'namespace',
-      'pod',
-      'replicaset',
-    ])
+    const excludedKinds = new Set(['application', 'applicationset', 'cluster', 'namespace', 'pod', 'replicaset'])
     const relatedResults = appsetSearchResult.data?.searchResult?.[0]?.related?.filter(
       (relatedResult: SearchRelatedResult | null) =>
         relatedResult && !excludedKinds.has(relatedResult.kind.toLowerCase())

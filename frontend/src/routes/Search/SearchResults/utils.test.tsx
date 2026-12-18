@@ -133,6 +133,7 @@ test('Correctly return empty row Actions for Application', () => {
       created: '2025-05-06T14:37:29Z',
       kind: 'Application',
       kind_plural: 'applications',
+      apigroup: 'legacy.example.io',
       name: 'test-application',
       namespace: 'test-ns',
     },
@@ -151,19 +152,20 @@ test('Correctly return empty row Actions for Application', () => {
     t
   )
   res[0].click({
-    apigroup: 'app.k8s.io',
+    apigroup: 'legacy.example.io',
     kind: 'Application',
     cluster: 'local-cluster',
     name: 'testApp',
     namespace: 'testAppNs',
   }) // edit app
   res[1].click({
-    apigroup: 'app.k8s.io',
+    apigroup: 'legacy.example.io',
     kind: 'Application',
     cluster: 'local-cluster',
     name: 'testApp',
     namespace: 'testAppNs',
-  }) // view app topology
+  }) // edit app
+  expect(res.map(({ id }) => id)).not.toContain('view-application-topology')
   expect(res).toMatchSnapshot()
 })
 
@@ -175,6 +177,7 @@ test('Correctly return row Actions for Application in global search', () => {
       created: '2025-05-06T14:37:29Z',
       kind: 'Application',
       kind_plural: 'applications',
+      apigroup: 'argoproj.io',
       name: 'test-application',
       namespace: 'test-ns',
     },
@@ -193,15 +196,15 @@ test('Correctly return row Actions for Application in global search', () => {
     t
   )
   res[0].click({
-    apigroup: 'app.k8s.io',
+    apigroup: 'argoproj.io',
     kind: 'Application',
     cluster: 'leaf-cluster',
     name: 'testApp',
     namespace: 'testAppNs',
     managedHub: 'global-hub',
-  }) // edit app
+  }) // view app
   res[1].click({
-    apigroup: 'app.k8s.io',
+    apigroup: 'argoproj.io',
     kind: 'Application',
     cluster: 'leaf-cluster',
     name: 'testApp',
@@ -209,7 +212,7 @@ test('Correctly return row Actions for Application in global search', () => {
     managedHub: 'global-hub',
   }) // view app topology
   res[2].click({
-    apigroup: 'app.k8s.io',
+    apigroup: 'argoproj.io',
     kind: 'Application',
     cluster: 'leaf-cluster',
     name: 'testApp',
@@ -217,7 +220,7 @@ test('Correctly return row Actions for Application in global search', () => {
     managedHub: 'global-hub',
   }) // edit app
   res[3].click({
-    apigroup: 'app.k8s.io',
+    apigroup: 'argoproj.io',
     kind: 'Application',
     cluster: 'leaf-cluster',
     name: 'testApp',
@@ -225,7 +228,7 @@ test('Correctly return row Actions for Application in global search', () => {
     managedHub: 'global-hub',
   }) // view related app resources
   res[4].click({
-    apigroup: 'app.k8s.io',
+    apigroup: 'argoproj.io',
     kind: 'Application',
     cluster: 'leaf-cluster',
     name: 'testApp',

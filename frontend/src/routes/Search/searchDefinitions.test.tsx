@@ -80,14 +80,14 @@ test('Correctly returns CreateDetailsLink - Cluster', () => {
   expect(baseElement).toMatchSnapshot()
 })
 
-test('Correctly returns CreateDetailsLink - ACM-Application', () => {
+test('Correctly returns CreateDetailsLink - Argo Application', () => {
   const item = {
     name: 'testApplicationName',
     namespace: 'testApplicationNamespace',
     kind: 'Application',
-    apigroup: 'app.k8s.io',
+    apigroup: 'argoproj.io',
     cluster: 'cluster',
-    apiversion: 'v1beta1',
+    apiversion: 'v1alpha1',
   }
   const { baseElement } = render(
     <StateProvider>
@@ -297,10 +297,10 @@ test('Correctly returns CreateGlobalSearchDetailsLink managed cluster Cluster re
   expect(baseElement).toMatchSnapshot()
 })
 
-test('Correctly returns CreateGlobalSearchDetailsLink managed hub Application resource', () => {
+test('Correctly returns CreateGlobalSearchDetailsLink managed hub Argo Application resource', () => {
   const item = {
-    apigroup: 'app.k8s.io',
-    apiversion: 'v1beta1',
+    apigroup: 'argoproj.io',
+    apiversion: 'v1alpha1',
     name: 'testClusterName',
     namespace: 'testClusterNamespace',
     kind: 'Application',
@@ -318,10 +318,10 @@ test('Correctly returns CreateGlobalSearchDetailsLink managed hub Application re
   expect(baseElement).toMatchSnapshot()
 })
 
-test('Correctly returns CreateGlobalSearchDetailsLink managed cluster Application resource', () => {
+test('Correctly returns CreateGlobalSearchDetailsLink managed cluster Argo Application resource', () => {
   const item = {
-    apigroup: 'app.k8s.io',
-    apiversion: 'v1beta1',
+    apigroup: 'argoproj.io',
+    apiversion: 'v1alpha1',
     name: 'testClusterName',
     namespace: 'testClusterNamespace',
     kind: 'Application',
@@ -427,8 +427,8 @@ test('Correctly returns CreateApplicationTopologyLink', () => {
     name: 'testApp',
     namespace: 'testNamespace',
     kind: 'Application',
-    apiversion: 'v1beta1',
-    apigroup: 'app.k8s.io',
+    apiversion: 'v1alpha1',
+    apigroup: 'argoproj.io',
   }
   const { baseElement } = render(
     <StateProvider>
@@ -445,8 +445,8 @@ test('Correctly returns CreateApplicationTopologyLink - global search', () => {
     name: 'testApp',
     namespace: 'testNamespace',
     kind: 'Application',
-    apiversion: 'v1beta1',
-    apigroup: 'app.k8s.io',
+    apiversion: 'v1alpha1',
+    apigroup: 'argoproj.io',
     managedHub: 'global-hub',
     cluster: 'test-cluster',
   }
@@ -458,6 +458,26 @@ test('Correctly returns CreateApplicationTopologyLink - global search', () => {
     </StateProvider>
   )
   expect(baseElement).toMatchSnapshot()
+})
+
+test('does not link unsupported Applications to a topology', () => {
+  const item = {
+    name: 'testApp',
+    namespace: 'testNamespace',
+    kind: 'Application',
+    apiversion: 'v1beta1',
+    apigroup: 'legacy.example.io',
+  }
+
+  render(
+    <StateProvider>
+      <MemoryRouter>
+        <CreateApplicationTopologyLink item={item} t={t} />
+      </MemoryRouter>
+    </StateProvider>
+  )
+
+  expect(screen.queryByRole('link', { name: 'View topology' })).not.toBeInTheDocument()
 })
 
 test('Correctly returns empty CreateApplicationTopologyLink', () => {

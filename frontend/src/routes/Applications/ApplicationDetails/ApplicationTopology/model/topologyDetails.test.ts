@@ -11,7 +11,6 @@ import type {
   ResourceStatuses,
   ResourceMapObject,
   Topology,
-  HelmReleaseDetector,
   SearchResultItem,
   RelatedKindGroup,
   RelatedResourceItem,
@@ -23,8 +22,6 @@ jest.mock('../helpers/diagram-helpers', () => ({
   addResourceToModel: jest.fn(),
   checkNotOrObjects: jest.fn(),
   getNameWithoutPodHash: jest.fn(),
-  getNameWithoutChartRelease: jest.fn(),
-  computeResourceName: jest.fn(),
 }))
 
 jest.mock('../helpers/diagram-helpers-utils', () => ({
@@ -41,13 +38,7 @@ jest.mock('../utils', () => ({
   deepClone: jest.fn((obj) => JSON.parse(JSON.stringify(obj))),
 }))
 
-import {
-  addResourceToModel,
-  checkNotOrObjects,
-  getNameWithoutPodHash,
-  getNameWithoutChartRelease,
-  computeResourceName,
-} from '../helpers/diagram-helpers'
+import { addResourceToModel, checkNotOrObjects, getNameWithoutPodHash } from '../helpers/diagram-helpers'
 import {
   getClusterName,
   getRouteNameWithoutIngressHash,
@@ -128,7 +119,6 @@ const mockTopology: Topology = {
       id: 'application--test-app',
       uid: 'test-uid',
       specs: {
-        allSubscriptions: [],
         clustersNames: ['cluster1'],
       },
     },
@@ -145,10 +135,6 @@ const mockTopology: Topology = {
   hubClusterName: 'hub-cluster',
 }
 
-const mockHelmReleaseDetector: HelmReleaseDetector = {
-  value: false,
-}
-
 describe('topologyDetails', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -159,8 +145,6 @@ describe('topologyDetails', () => {
       nameNoHash: 'test-deployment',
       deployableName: null,
     })
-    ;(getNameWithoutChartRelease as jest.Mock).mockReturnValue('test-deployment')
-    ;(computeResourceName as jest.Mock).mockReturnValue('test-deployment')
     ;(getRouteNameWithoutIngressHash as jest.Mock).mockReturnValue('test-deployment')
     ;(getResourcesClustersForApp as jest.Mock).mockReturnValue([mockClusterInfo])
     ;(getClusterName as jest.Mock).mockReturnValue('cluster1')
@@ -173,26 +157,14 @@ describe('topologyDetails', () => {
     it('should return resourceMap unchanged when checkNotOrObjects returns true', () => {
       ;(checkNotOrObjects as jest.Mock).mockReturnValue(true)
 
-      const result = addDiagramDetails(
-        mockResourceStatuses,
-        mockResourceMap,
-        false,
-        mockHelmReleaseDetector,
-        mockTopology
-      )
+      const result = addDiagramDetails(mockResourceStatuses, mockResourceMap, mockTopology)
 
       expect(result).toBe(mockResourceMap)
       expect(checkNotOrObjects).toHaveBeenCalledWith(mockResourceStatuses, mockResourceMap)
     })
 
     it('should process single search result correctly', () => {
-      const result = addDiagramDetails(
-        mockResourceStatuses,
-        mockResourceMap,
-        false,
-        mockHelmReleaseDetector,
-        mockTopology
-      )
+      const result = addDiagramDetails(mockResourceStatuses, mockResourceMap, mockTopology)
 
       expect(result).toBeDefined()
       expect(getResourcesClustersForApp).toHaveBeenCalled()
@@ -206,52 +178,14 @@ describe('topologyDetails', () => {
         },
       }
 
-      const result = addDiagramDetails(
-        multipleSearchResults,
-        mockResourceMap,
-        false,
-        mockHelmReleaseDetector,
-        mockTopology
-      )
+      const result = addDiagramDetails(multipleSearchResults, mockResourceMap, mockTopology)
 
       expect(result).toBeDefined()
       expect(deepClone).toHaveBeenCalledTimes(2)
     })
 
-    it('should handle application with multiple subscriptions', () => {
-      const topologyWithMultipleSubs: Topology = {
-        ...mockTopology,
-        nodes: [
-          {
-            ...mockTopology.nodes[0],
-            specs: {
-              allSubscriptions: ['sub1', 'sub2'],
-              clustersNames: ['cluster1'],
-            },
-          },
-          ...mockTopology.nodes.slice(1),
-        ],
-      }
-
-      const result = addDiagramDetails(
-        mockResourceStatuses,
-        mockResourceMap,
-        false,
-        mockHelmReleaseDetector,
-        topologyWithMultipleSubs
-      )
-
-      expect(result).toBeDefined()
-    })
-
     it('should set cluster summary on application node', () => {
-      const result = addDiagramDetails(
-        mockResourceStatuses,
-        mockResourceMap,
-        false,
-        mockHelmReleaseDetector,
-        mockTopology
-      )
+      const result = addDiagramDetails(mockResourceStatuses, mockResourceMap, mockTopology)
 
       expect(result).toBeDefined()
       // Verify that cluster summary is set on the application node
@@ -282,53 +216,10 @@ describe('topologyDetails', () => {
         },
       }
 
-      const result = addDiagramDetails(
-        vmResourceStatuses,
-        mockResourceMap,
-        false,
-        mockHelmReleaseDetector,
-        mockTopology
-      )
+      const result = addDiagramDetails(vmResourceStatuses, mockResourceMap, mockTopology)
 
       expect(result).toBeDefined()
       expect(getNameWithoutVolumePostfix).toHaveBeenCalled()
-    })
-
-    it('should handle local hub subscriptions correctly', () => {
-      const localSubscriptionItem: RelatedResourceItem = {
-        ...mockRelatedResourceItem,
-        kind: 'Subscription',
-        cluster: 'hub-cluster',
-        localPlacement: 'true',
-      }
-
-      const localSubscriptionGroup: RelatedKindGroup = {
-        kind: 'Subscription',
-        items: [localSubscriptionItem],
-      }
-
-      const localSearchResult: SearchResultItem = {
-        ...mockSearchResultItem,
-        related: [localSubscriptionGroup],
-      }
-
-      const localResourceStatuses: ResourceStatuses = {
-        data: {
-          searchResult: [localSearchResult],
-        },
-      }
-
-      ;(computeResourceName as jest.Mock).mockReturnValue('test-subscription-local')
-
-      const result = addDiagramDetails(
-        localResourceStatuses,
-        mockResourceMap,
-        false,
-        mockHelmReleaseDetector,
-        mockTopology
-      )
-
-      expect(result).toBeDefined()
     })
 
     it('should skip old replica sets with desired count of 0', () => {
@@ -354,13 +245,7 @@ describe('topologyDetails', () => {
         },
       }
 
-      const result = addDiagramDetails(
-        replicaSetResourceStatuses,
-        mockResourceMap,
-        false,
-        mockHelmReleaseDetector,
-        mockTopology
-      )
+      const result = addDiagramDetails(replicaSetResourceStatuses, mockResourceMap, mockTopology)
 
       expect(result).toBeDefined()
       expect(addResourceToModel).not.toHaveBeenCalled()
@@ -386,13 +271,7 @@ describe('topologyDetails', () => {
         },
       }
 
-      const result = addDiagramDetails(
-        mixedResourceStatuses,
-        mockResourceMap,
-        false,
-        mockHelmReleaseDetector,
-        mockTopology
-      )
+      const result = addDiagramDetails(mixedResourceStatuses, mockResourceMap, mockTopology)
 
       expect(result).toBeDefined()
     })
@@ -400,7 +279,7 @@ describe('topologyDetails', () => {
 
   describe('mapSingleApplication', () => {
     it('should return default structure when application is null', () => {
-      const result = mapSingleApplication(null as any, 'hub-cluster')
+      const result = mapSingleApplication(null as any)
 
       expect(result).toEqual({
         name: '',
@@ -434,7 +313,7 @@ describe('topologyDetails', () => {
         related: [],
       }
 
-      const result = mapSingleApplication(applicationWithItems, 'hub-cluster')
+      const result = mapSingleApplication(applicationWithItems)
 
       expect(result.related).toHaveLength(1)
       expect(result.related?.[0].kind).toBe('Deployment')
@@ -456,30 +335,9 @@ describe('topologyDetails', () => {
         related: [],
       }
 
-      const result = mapSingleApplication(applicationWithArgoApp, 'hub-cluster')
+      const result = mapSingleApplication(applicationWithArgoApp)
 
       // Should not add the legitimate app object to related
-      expect(result.related).toHaveLength(0)
-    })
-
-    it('should preserve legitimate subscription objects on non-hub clusters', () => {
-      const subscriptionItem = {
-        kind: 'subscription',
-        cluster: 'remote-cluster',
-        name: 'test-subscription',
-        namespace: 'default',
-        label: 'app=test',
-      }
-
-      const applicationWithSubscription: SearchResultItem = {
-        ...mockSearchResultItem,
-        items: [subscriptionItem],
-        related: [],
-      }
-
-      const result = mapSingleApplication(applicationWithSubscription, 'hub-cluster')
-
-      // Should not add the legitimate subscription object to related
       expect(result.related).toHaveLength(0)
     })
 
@@ -503,7 +361,7 @@ describe('topologyDetails', () => {
         related: [existingRelatedGroup],
       }
 
-      const result = mapSingleApplication(applicationWithExistingRelated, 'hub-cluster')
+      const result = mapSingleApplication(applicationWithExistingRelated)
 
       expect(result.related).toHaveLength(1)
       expect(result.related?.[0].items).toHaveLength(2)

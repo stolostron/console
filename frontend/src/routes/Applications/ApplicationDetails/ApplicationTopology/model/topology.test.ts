@@ -1,6 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
-import { getTopology, getDiagramElements, processNodeData, evaluateSingleAnd, getTopologyElements } from './topology'
+import { getTopology, getDiagramElements, processNodeData, getTopologyElements } from './topology'
 import { t } from '~/lib/test-helpers'
 import { AppSetModelType } from '~/resources'
 
@@ -9,7 +9,6 @@ import type {
   TopologyNode,
   TopologyResourceMap,
   ClusterGroupingState,
-  HelmReleasesState,
   ResourceStatuses,
   ManagedCluster,
   ArgoData,
@@ -30,10 +29,6 @@ jest.mock('./topologyOCPFluxApp', () => ({
   getOCPFluxAppTopology: jest.fn(),
 }))
 
-jest.mock('./topologySubscription', () => ({
-  getSubscriptionTopology: jest.fn(),
-}))
-
 jest.mock('./topologyDetails', () => ({
   addDiagramDetails: jest.fn(),
 }))
@@ -50,7 +45,6 @@ jest.mock('../helpers/diagram-helpers-utils', () => ({
 import { getArgoTopology } from './topologyArgo'
 import { getAppSetTopology } from './topologyAppSet'
 import { getOCPFluxAppTopology } from './topologyOCPFluxApp'
-import { getSubscriptionTopology } from './topologySubscription'
 import { addDiagramDetails } from './topologyDetails'
 import { computeNodeStatus } from './computeStatuses'
 import { getClusterName, isDeployableResource } from '../helpers/diagram-helpers-utils'
@@ -89,10 +83,7 @@ const mockTopology: Topology = {
       type: 'application',
       id: 'application--test-app',
       uid: 'test-uid',
-      specs: {
-        channels: ['channel1', 'channel2'],
-        activeChannel: 'channel1',
-      },
+      specs: {},
     },
     {
       name: 'test-deployment',
@@ -134,15 +125,7 @@ describe('topology', () => {
 
   describe('getTopology', () => {
     it('should return undefined when application is null', async () => {
-      const result = await getTopology(
-        mockToolbarControl,
-        null,
-        mockManagedClusters,
-        'local-cluster',
-        {},
-        mockArgoData,
-        []
-      )
+      const result = await getTopology(mockToolbarControl, null, mockManagedClusters, 'local-cluster', mockArgoData, [])
 
       expect(result).toBeUndefined()
     })
@@ -170,7 +153,6 @@ describe('topology', () => {
         argoApp,
         mockManagedClusters,
         'local-cluster',
-        {},
         mockArgoData,
         []
       )
@@ -210,7 +192,6 @@ describe('topology', () => {
         appSetApp,
         mockManagedClusters,
         'local-cluster',
-        {},
         mockArgoData,
         []
       )
@@ -243,7 +224,6 @@ describe('topology', () => {
         ocpApp,
         mockManagedClusters,
         'local-cluster',
-        {},
         mockArgoData,
         []
       )
@@ -276,7 +256,6 @@ describe('topology', () => {
         fluxApp,
         mockManagedClusters,
         'local-cluster',
-        {},
         mockArgoData,
         []
       )
@@ -286,8 +265,8 @@ describe('topology', () => {
       expect(result?.hubClusterName).toBe('local-cluster')
     })
 
-    it('should call getSubscriptionTopology for subscription-based applications', async () => {
-      const subApp: ApplicationModel = {
+    it('should not create topology for unsupported legacy application types', async () => {
+      const legacyApp: ApplicationModel = {
         name: 'sub-app',
         namespace: 'default',
         app: {},
@@ -298,31 +277,16 @@ describe('topology', () => {
         appSetModelType: AppSetModelType.manifestPushModel,
       }
 
-      const relatedResources = { key: 'value' }
-      const expectedTopology: Topology = {
-        nodes: [],
-        links: [],
-      }
-      ;(getSubscriptionTopology as jest.Mock).mockReturnValue(expectedTopology)
-
       const result = await getTopology(
         mockToolbarControl,
-        subApp,
+        legacyApp,
         mockManagedClusters,
         'local-cluster',
-        relatedResources,
         mockArgoData,
         []
       )
 
-      expect(getSubscriptionTopology).toHaveBeenCalledWith(
-        subApp,
-        mockManagedClusters,
-        relatedResources,
-        'local-cluster'
-      )
-      expect(result).toBeDefined()
-      expect(result?.hubClusterName).toBe('local-cluster')
+      expect(result).toBeUndefined()
     })
   })
 
@@ -333,77 +297,6 @@ describe('topology', () => {
       expect(diagramElements).toBeDefined()
       expect(diagramElements.nodes).toBeDefined()
       expect(diagramElements.links).toBeDefined()
-    })
-
-    it('should extract channel information from application nodes', async () => {
-      const topologyWithChannels: Topology = {
-        nodes: [
-          {
-            name: 'test-app',
-            namespace: 'default',
-            type: 'application',
-            id: 'application--test-app',
-            uid: 'test-uid',
-            specs: {
-              channels: ['ns1/channel1//path1', 'ns2/channel2//path2'],
-              activeChannel: 'ns1/channel1//path1',
-            },
-          },
-        ],
-        links: [],
-        hubClusterName: 'local-cluster',
-      }
-
-      const { diagramElements } = getDiagramElements(topologyWithChannels, null, false, t)
-
-      expect(diagramElements.channels).toEqual(['ns1/channel1//path1', 'ns2/channel2//path2'])
-      expect(diagramElements.activeChannel).toBe('ns1/channel1//path1')
-    })
-
-    it('should set default active channel when not specified', async () => {
-      const topologyWithoutActiveChannel: Topology = {
-        nodes: [
-          {
-            name: 'test-app',
-            namespace: 'default',
-            type: 'application',
-            id: 'application--test-app',
-            uid: 'test-uid',
-            specs: {
-              channels: ['channel1', 'channel2'],
-            },
-          },
-        ],
-        links: [],
-        hubClusterName: 'local-cluster',
-      }
-
-      const { diagramElements } = getDiagramElements(topologyWithoutActiveChannel, null, false, t)
-
-      expect(diagramElements.activeChannel).toBe('channel1')
-    })
-
-    it('should filter out __ALL__/__ALL__ channel entry', async () => {
-      const topologyWithAllChannel: Topology = {
-        nodes: [
-          {
-            name: 'test-app',
-            namespace: 'default',
-            type: 'application',
-            id: 'application--test-app',
-            uid: 'test-uid',
-            specs: {
-              channels: ['__ALL__/__ALL__//__ALL__/__ALL__', 'channel1'],
-            },
-          },
-        ],
-        links: [],
-        hubClusterName: 'local-cluster',
-      }
-
-      const { diagramElements } = getDiagramElements(topologyWithAllChannel, null, false, t)
-
-      expect(diagramElements.activeChannel).toBe('channel1')
     })
 
     it('should call addDiagramDetails and computeNodeStatus when resourceStatuses provided', async () => {
@@ -425,53 +318,7 @@ describe('topology', () => {
   })
 
   describe('processNodeData', () => {
-    it('should add subscription nodes to resource map by name', () => {
-      const subscriptionNode: TopologyNode = {
-        name: 'test-subscription',
-        namespace: 'default',
-        type: 'subscription',
-        id: 'subscription--test-subscription',
-        uid: 'sub-uid',
-        specs: {},
-      }
-
-      const resourceMap: TopologyResourceMap = {}
-      const isClusterGrouped: ClusterGroupingState = { value: false }
-      const hasHelmReleases: HelmReleasesState = { value: false }
-
-      processNodeData(subscriptionNode, resourceMap, isClusterGrouped, hasHelmReleases, mockTopology)
-
-      expect(resourceMap['test-subscription']).toBe(subscriptionNode)
-    })
-
-    it('should detect Helm releases from subscription annotations', () => {
-      const helmSubscriptionNode: TopologyNode = {
-        name: 'helm-subscription',
-        namespace: 'default',
-        type: 'subscription',
-        id: 'subscription--helm-subscription',
-        uid: 'helm-sub-uid',
-        specs: {
-          raw: {
-            metadata: {
-              annotations: {
-                'apps.open-cluster-management.io/topo': 'helmchart/chart-name',
-              },
-            },
-          },
-        },
-      }
-
-      const resourceMap: TopologyResourceMap = {}
-      const isClusterGrouped: ClusterGroupingState = { value: false }
-      const hasHelmReleases: HelmReleasesState = { value: false }
-
-      processNodeData(helmSubscriptionNode, resourceMap, isClusterGrouped, hasHelmReleases, mockTopology)
-
-      expect(hasHelmReleases.value).toBe(true)
-    })
-
-    it('should add non-subscription nodes with cluster-specific keys', () => {
+    it('should add resource nodes with cluster-specific keys', () => {
       const deploymentNode: TopologyNode = {
         name: 'test-deployment',
         namespace: 'default',
@@ -483,9 +330,7 @@ describe('topology', () => {
 
       const resourceMap: TopologyResourceMap = {}
       const isClusterGrouped: ClusterGroupingState = { value: false }
-      const hasHelmReleases: HelmReleasesState = { value: false }
-
-      processNodeData(deploymentNode, resourceMap, isClusterGrouped, hasHelmReleases, mockTopology)
+      processNodeData(deploymentNode, resourceMap, isClusterGrouped, mockTopology)
 
       expect(resourceMap['deployment-default-test-deployment-cluster1']).toBe(deploymentNode)
     })
@@ -504,9 +349,7 @@ describe('topology', () => {
 
       const resourceMap: TopologyResourceMap = {}
       const isClusterGrouped: ClusterGroupingState = { value: false }
-      const hasHelmReleases: HelmReleasesState = { value: false }
-
-      processNodeData(nodeWithResources, resourceMap, isClusterGrouped, hasHelmReleases, mockTopology)
+      processNodeData(nodeWithResources, resourceMap, isClusterGrouped, mockTopology)
 
       expect(resourceMap['pod-cluster1']).toBe(nodeWithResources)
     })
@@ -525,9 +368,7 @@ describe('topology', () => {
 
       const resourceMap: TopologyResourceMap = {}
       const isClusterGrouped: ClusterGroupingState = { value: false }
-      const hasHelmReleases: HelmReleasesState = { value: false }
-
-      processNodeData(multiClusterNode, resourceMap, isClusterGrouped, hasHelmReleases, mockTopology)
+      processNodeData(multiClusterNode, resourceMap, isClusterGrouped, mockTopology)
 
       expect(isClusterGrouped.value).toBe(true)
 
@@ -551,68 +392,9 @@ describe('topology', () => {
 
       const resourceMap: TopologyResourceMap = {}
       const isClusterGrouped: ClusterGroupingState = { value: false }
-      const hasHelmReleases: HelmReleasesState = { value: false }
-
-      processNodeData(clusterNode, resourceMap, isClusterGrouped, hasHelmReleases, mockTopology)
+      processNodeData(clusterNode, resourceMap, isClusterGrouped, mockTopology)
 
       expect(Object.keys(resourceMap)).toHaveLength(0)
-    })
-
-    it('should include channel in key name when present', () => {
-      ;(isDeployableResource as jest.Mock).mockReturnValue(false)
-
-      const nodeWithChannel: TopologyNode = {
-        name: 'test-resource',
-        namespace: 'default',
-        type: 'deployment',
-        id: 'deployment--test-resource',
-        uid: 'resource-uid',
-        specs: {
-          raw: {
-            spec: {
-              channel: 'ns/channel-name',
-            },
-          },
-        },
-      }
-
-      const resourceMap: TopologyResourceMap = {}
-      const isClusterGrouped: ClusterGroupingState = { value: false }
-      const hasHelmReleases: HelmReleasesState = { value: false }
-
-      processNodeData(nodeWithChannel, resourceMap, isClusterGrouped, hasHelmReleases, mockTopology)
-
-      expect(resourceMap['deployment-default-ns/channel-name-test-resource-cluster1']).toBe(nodeWithChannel)
-    })
-  })
-
-  describe('evaluateSingleAnd', () => {
-    it('should return truthy value when both operands are truthy', () => {
-      expect(evaluateSingleAnd(true, true)).toBe(true)
-      expect(evaluateSingleAnd(1, 'string')).toBeTruthy()
-      expect(evaluateSingleAnd({}, [])).toBeTruthy()
-    })
-
-    it('should return falsy value when first operand is falsy', () => {
-      expect(evaluateSingleAnd(false, true)).toBeFalsy()
-      expect(evaluateSingleAnd(null, true)).toBeFalsy()
-      expect(evaluateSingleAnd(undefined, true)).toBeFalsy()
-      expect(evaluateSingleAnd(0, true)).toBeFalsy()
-      expect(evaluateSingleAnd('', true)).toBeFalsy()
-    })
-
-    it('should return falsy value when second operand is falsy', () => {
-      expect(evaluateSingleAnd(true, false)).toBeFalsy()
-      expect(evaluateSingleAnd(true, null)).toBeFalsy()
-      expect(evaluateSingleAnd(true, undefined)).toBeFalsy()
-      expect(evaluateSingleAnd(true, 0)).toBeFalsy()
-      expect(evaluateSingleAnd(true, '')).toBeFalsy()
-    })
-
-    it('should return falsy value when both operands are falsy', () => {
-      expect(evaluateSingleAnd(false, false)).toBeFalsy()
-      expect(evaluateSingleAnd(null, undefined)).toBeFalsy()
-      expect(evaluateSingleAnd(0, '')).toBeFalsy()
     })
   })
 

@@ -1,8 +1,5 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import {
-  Application,
-  ApplicationApiVersion,
-  ApplicationKind,
   ApplicationSet,
   ApplicationSetApiVersion,
   ApplicationSetKind,
@@ -10,9 +7,6 @@ import {
   ArgoApplication,
   ArgoApplicationApiVersion,
   ArgoApplicationKind,
-  Channel,
-  ChannelApiVersion,
-  ChannelKind,
   IResource,
   IUIResource,
   ManagedCluster,
@@ -31,9 +25,6 @@ import {
   PlacementDecision,
   PlacementDecisionApiVersion,
   PlacementDecisionKind,
-  Subscription,
-  SubscriptionApiVersion,
-  SubscriptionKind,
   SubscriptionOperator,
   SubscriptionOperatorApiVersion,
   SubscriptionOperatorKind,
@@ -81,116 +72,6 @@ export const gitOpsOperator: SubscriptionOperator = {
         status: 'False',
       },
     ],
-  },
-}
-
-export const mockApplication0: Application & IUIResource = {
-  apiVersion: ApplicationApiVersion,
-  kind: ApplicationKind,
-  metadata: {
-    name: 'application-0',
-    namespace: 'namespace-0',
-    creationTimestamp: '2024-02-20T15:30:00Z',
-    annotations: {
-      'apps.open-cluster-management.io/subscriptions': 'namespace-0/subscription-0,namespace-0/subscription-0-local',
-    },
-  },
-  spec: {
-    componentKinds: [
-      {
-        group: 'apps.open-cluster-management.io',
-        kind: 'Subscription',
-      },
-    ],
-    selector: {
-      matchExpressions: [
-        {
-          key: 'app',
-          operator: 'In',
-          values: ['application-0-app'],
-        },
-      ],
-    },
-  },
-  uidata: {
-    appSetPlacementData: ['', []],
-    clusterList: ['local-cluster'],
-    appSetApps: [] as string[],
-    appClusterStatuses: [] as ApplicationStatusMap[],
-  },
-}
-
-export const mockApplicationUi = {
-  apiVersion: 'app.k8s.io/v1beta1',
-  kind: 'Application',
-  metadata: {
-    name: 'application-0',
-    namespace: 'namespace-0',
-    creationTimestamp: '2024-02-20T15:30:00Z',
-    annotations: {
-      'apps.open-cluster-management.io/subscriptions': 'namespace-0/subscription-0,namespace-0/subscription-0-local',
-    },
-  },
-  spec: {
-    componentKinds: [
-      {
-        group: 'apps.open-cluster-management.io',
-        kind: 'Subscription',
-      },
-    ],
-    selector: {
-      matchExpressions: [
-        {
-          key: 'app',
-          operator: 'In',
-          values: ['application-0-app'],
-        },
-      ],
-    },
-  },
-  uidata: {
-    appSetPlacementData: ['', []],
-    clusterList: ['local-cluster'],
-    appSetApps: [],
-    appClusterStatuses: [],
-  },
-}
-export const uidata = {
-  appSetPlacementData: ['', []],
-  clusterList: ['local-cluster'],
-  appSetApps: [],
-}
-
-const mockSubscription0: Subscription = {
-  apiVersion: SubscriptionApiVersion,
-  kind: SubscriptionKind,
-  metadata: {
-    name: 'subscription-0',
-    namespace: 'namespace-0',
-    labels: {
-      app: 'application-0-app',
-    },
-  },
-  spec: {
-    channel: 'ch-namespace-0/channel-0',
-    placement: {
-      placementRef: {
-        kind: 'Placement',
-        name: 'placement-0',
-      },
-    },
-  },
-}
-const mockChannel0: Channel = {
-  apiVersion: ChannelApiVersion,
-  kind: ChannelKind,
-  metadata: {
-    name: 'channel-0',
-    namespace: 'ch-namespace-0',
-  },
-  spec: {
-    pathname: 'https://test.com/test.git',
-    type: 'Git',
   },
 }
 
@@ -474,7 +355,7 @@ const applicationActionProps: ActionExtensionProps = {
   title: 'Failover application',
   model: [
     {
-      apiVersion: 'app.k8s.io/v1beta1',
+      apiVersion: ArgoApplicationApiVersion,
       kind: 'Application',
     },
   ],
@@ -484,10 +365,7 @@ export const acmExtension: AcmExtension = {
   applicationAction: [applicationActionProps],
 }
 export const gitOpsOperators: SubscriptionOperator[] = [gitOpsOperator]
-export const mockApplications: Application[] = [mockApplication0]
 export const mockClusterSets: ManagedClusterSet[] = [mockClusterSet0]
-export const mockSubscriptions: Subscription[] = [mockSubscription0]
-export const mockChannels: Channel[] = [mockChannel0]
 export const mockPlacementsDecisions: PlacementDecision[] = [mockPlacementDecision0]
 export const mockManagedClusters: ManagedCluster[] = [mockManagedCluster0]
 export const mockManagedClusterInfos = [mockManagedClusterInfo0]

@@ -23,7 +23,6 @@ import { TopologyProps } from '../Topology'
 import LegendView from '../../components/LegendView'
 import { useTranslation } from '../../../../../../lib/acm-i18next'
 import noop from 'lodash/noop'
-import ChannelControl from '../../components/ChannelControl'
 import { NavigationPath } from '../../../../../../NavigationPath'
 import { useQuerySearchDisabledManagedClusters } from '../../../../../../lib/search'
 import { useQuery } from '../../../../../../lib/useQuery'
@@ -73,10 +72,10 @@ export function useToolbarControl(): ToolbarControl {
 }
 
 const TopologyToolbar: FC<
-  Pick<TopologyProps, 'channelControl' | 'setDrawerContent' | 'elements' | 'hubClusterName' | 'toolbarControl'>
+  Pick<TopologyProps, 'setDrawerContent' | 'elements' | 'hubClusterName' | 'toolbarControl'>
 > = (topologyProps) => {
   const { t } = useTranslation()
-  const { channelControl, setDrawerContent, elements, hubClusterName, toolbarControl } = topologyProps
+  const { setDrawerContent, elements, hubClusterName, toolbarControl } = topologyProps
   const [isSearchDisabled, setIsSearchDisabled] = useState<boolean>(false)
   const clusterNodes = elements.nodes.filter((node) => node.type === 'cluster')
   const clusterNames = clusterNodes.map((clusterNode) => clusterNode.name)
@@ -94,15 +93,13 @@ const TopologyToolbar: FC<
 
   const [expandedFilters, setExpandedFilters] = useState<Record<string, boolean>>({})
 
-  const { hasToolbarSelection, hasChannelSelection } = useMemo(() => {
-    return {
-      hasToolbarSelection:
-        (toolbarControl.allClusters?.length ?? 0) > 0 ||
-        (toolbarControl.allApplications?.length ?? 0) > 0 ||
-        (toolbarControl.allTypes?.length ?? 0) > 0,
-      hasChannelSelection: (channelControl?.allChannels?.length ?? 0) > 1,
-    }
-  }, [toolbarControl.allClusters, toolbarControl.allApplications, toolbarControl.allTypes, channelControl?.allChannels])
+  const hasToolbarSelection = useMemo(
+    () =>
+      (toolbarControl.allClusters?.length ?? 0) > 0 ||
+      (toolbarControl.allApplications?.length ?? 0) > 0 ||
+      (toolbarControl.allTypes?.length ?? 0) > 0,
+    [toolbarControl.allClusters, toolbarControl.allApplications, toolbarControl.allTypes]
+  )
 
   const filterConfigs = useMemo(
     () => [
@@ -257,11 +254,6 @@ const TopologyToolbar: FC<
             {toggleGroupItems}
           </ToolbarToggleGroup>
         )}
-        <FlexItem>
-          {hasChannelSelection && (
-            <ChannelControl channelControl={channelControl} t={t} setDrawerContent={setDrawerContent} />
-          )}
-        </FlexItem>
         <FlexItem flex={{ default: 'flex_1' }} />
         {isSearchDisabled && (
           <Alert

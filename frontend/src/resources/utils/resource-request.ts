@@ -3,10 +3,8 @@
 import * as jsonpatch from 'fast-json-patch'
 import { noop, pick } from 'lodash'
 import { getCookie } from './utils'
-import { ApplicationKind, NamespaceKind, SubscriptionApiVersion, SubscriptionKind } from '../'
+import { NamespaceKind } from '../'
 import { tokenExpired } from '../../logout'
-import { getSubscriptionsFromAnnotation } from '../../routes/Applications/helpers/resource-helper'
-import { isLocalSubscription } from '../../routes/Applications/helpers/subscriptions'
 import { AnsibleTowerJobTemplate, AnsibleTowerJobTemplateList } from '../ansible-job'
 import { getResourceApiPath, getResourceName, getResourceNameApiPath, IResource, ResourceList } from '../resource'
 import { Status, StatusKind } from '../status'
@@ -258,18 +256,9 @@ export async function deleteResources(
 }
 
 export async function updateAppResources(resources: IResource[]): Promise<void> {
-  const subscriptionResources = resources.filter((resource) => resource.kind === SubscriptionKind)
-  let subscriptions: string[] = []
   for (const resource of resources) {
     try {
       const existingResource = await getResource(resource).promise
-      if (existingResource.kind === ApplicationKind) {
-        const existingSubscriptions = getSubscriptionsFromAnnotation(existingResource)
-
-        subscriptions = existingSubscriptions.filter(
-          (subscription) => !isLocalSubscription(subscription, existingSubscriptions)
-        )
-      }
       const patch = jsonpatch.compare(existingResource, resource)
       if (patch.length) {
         await patchResource(existingResource, patch)
@@ -278,27 +267,6 @@ export async function updateAppResources(resources: IResource[]): Promise<void> 
       // if the resource does not exist, create the resource
       await createResource(resource).promise
     }
-  }
-  if (subscriptionResources.length < subscriptions.length) {
-    const subNames: string[] = []
-    subscriptionResources.forEach((sub) => {
-      const subName = sub.metadata?.namespace + '/' + sub.metadata?.name
-      subNames.push(subName)
-    })
-    // delete any removed subscription resources
-    subscriptions.forEach((sub) => {
-      if (!subNames.includes(sub)) {
-        const [namespace, name] = sub.split('/')
-        deleteResource({
-          apiVersion: SubscriptionApiVersion,
-          kind: SubscriptionKind,
-          metadata: {
-            name,
-            namespace,
-          },
-        })
-      }
-    })
   }
 }
 

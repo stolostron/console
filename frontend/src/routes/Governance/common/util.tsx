@@ -382,7 +382,7 @@ export function getSource(policySource: any, isExternal: boolean, t: TFunction) 
   if (policySource) {
     return (
       // Reusing the app label component (works the same for app and policy)
-      <ResourceLabels appRepos={[policySource]} showSubscriptionAttributes={true} isArgoApp={false} translation={t} />
+      <ResourceLabels appRepos={[policySource]} translation={t} />
     )
   } else {
     return getSourceText(policySource, isExternal, t)

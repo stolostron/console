@@ -3,7 +3,7 @@
 import { Divider, Split, SplitItem, Stack, StackItem } from '@patternfly/react-core'
 import _ from 'lodash'
 
-import { CHANNEL_TYPES, getResourceLabel, groupByRepoType } from '../helpers/resource-helper'
+import { APPLICATION_SOURCE_TYPES, getResourceLabel, groupByRepoType } from '../helpers/resource-helper'
 import LabelWithPopover from './LabelWithPopover'
 import type { TFunction } from 'i18next'
 import '../css/ResourceLabels.css'
@@ -14,12 +14,7 @@ function repoSort(appRepos: any) {
   return _.sortBy(appRepos, ['pathName', 'gitBranch', 'gitPath'])
 }
 
-export function ResourceLabels(props: {
-  appRepos: any[]
-  showSubscriptionAttributes: boolean
-  isArgoApp: boolean
-  translation: TFunction
-}) {
+export function ResourceLabels(props: { appRepos: any[]; translation: TFunction }) {
   const t = props.translation
   const repoMap = groupByRepoType(props.appRepos || [])
 
@@ -27,26 +22,18 @@ export function ResourceLabels(props: {
     switch (attrib) {
       case 'gitPath':
         return `${t('Path')}:`
-      case 'gitBranch':
-        return `${t('Branch')}:`
       case 'targetRevision':
         return `${t('Revision')}:`
       case 'chart':
         return `${t('Chart name')}:`
-      case 'package':
-        return `${t('Chart name')}:`
-      case 'packageFilterVersion':
-        return `${t('Package version')}:`
-      case 'bucketPath':
-        return `${t('Subfolder')}:`
       default:
         break
     }
   }
 
   return (
-    <div className="label-with-popover-container channel-labels">
-      {CHANNEL_TYPES.filter((type) => repoMap[type]).map((type) => {
+    <div className="label-with-popover-container source-labels">
+      {APPLICATION_SOURCE_TYPES.filter((type) => repoMap[type]).map((type) => {
         const labelContent = getResourceLabel(type, repoMap[type].length, t)
         return (
           <LabelWithPopover
@@ -55,27 +42,10 @@ export function ResourceLabels(props: {
             labelColor="grey"
             popoverHeader={repoMap[type].length > 1 ? labelContent : ''}
           >
-            <Stack className="channel-labels channel-labels-popover-content">
+            <Stack className="source-labels source-labels-popover-content">
               {repoSort(repoMap[type]).map((repo, index) => {
                 const pathName = repo.pathName
-                let repoTypeAttributes: any = []
-                if (props.showSubscriptionAttributes) {
-                  if (type === 'git') {
-                    if (props.isArgoApp) {
-                      repoTypeAttributes = ['gitPath', 'targetRevision']
-                    } else {
-                      repoTypeAttributes = ['gitBranch', 'gitPath']
-                    }
-                  } else if (type === 'helmrepo') {
-                    if (props.isArgoApp) {
-                      repoTypeAttributes = ['chart', 'targetRevision']
-                    } else {
-                      repoTypeAttributes = ['package', 'packageFilterVersion']
-                    }
-                  } else if (type === 'objectbucket') {
-                    repoTypeAttributes = ['bucketPath']
-                  }
-                }
+                const repoTypeAttributes = type === 'git' ? ['gitPath', 'targetRevision'] : ['chart', 'targetRevision']
                 return (
                   <Fragment key={`${type}-${repo.pathname}-${repo.gitBranch}-${repo.gitPath}`}>
                     {index > 0 && (
@@ -83,18 +53,18 @@ export function ResourceLabels(props: {
                         <Divider />
                       </StackItem>
                     )}
-                    <StackItem className="channel-entry">
+                    <StackItem className="source-entry">
                       <Stack>
-                        <StackItem className="channel-entry-link">
+                        <StackItem className="source-entry-link">
                           <AcmInlineCopy text={pathName} id="pathName" />
                         </StackItem>
                         {repoTypeAttributes.length > 0 && (
                           <Fragment>
                             {repoTypeAttributes.map((attrib: any) => {
                               return (
-                                <StackItem key={attrib} className="channel-entry-attribute">
+                                <StackItem key={attrib} className="source-entry-attribute">
                                   <Split hasGutter>
-                                    <SplitItem className="channel-entry-attribute-name">
+                                    <SplitItem className="source-entry-attribute-name">
                                       {getRepoTypeLabel(attrib, t)}
                                     </SplitItem>
                                     <SplitItem>{repo[attrib] ? repo[attrib] : t('Not selected')}</SplitItem>

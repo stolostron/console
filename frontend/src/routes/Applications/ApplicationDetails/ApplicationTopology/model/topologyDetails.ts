@@ -1,12 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
-import {
-  addResourceToModel,
-  checkNotOrObjects,
-  getNameWithoutPodHash,
-  getNameWithoutChartRelease,
-  computeResourceName,
-} from '../helpers/diagram-helpers'
+import { addResourceToModel, checkNotOrObjects, getNameWithoutPodHash } from '../helpers/diagram-helpers'
 import {
   getClusterName,
   getRouteNameWithoutIngressHash,
@@ -20,11 +14,9 @@ import type {
   ResourceStatuses,
   ResourceMapObject,
   Topology,
-  HelmReleaseDetector,
   SearchResultItem,
   RelatedKindGroup,
   RelatedResourceItem,
-  NameProcessingResult,
   AppClusterSummary,
   ClusterInfo,
 } from '../types'
@@ -41,16 +33,12 @@ import { deepClone } from '../utils'
  *
  * @param resourceStatuses - Search results containing application and related resources
  * @param resourceMap - Map of topology resources to be updated with search results
- * @param isClusterGrouped - Whether resources should be grouped by cluster
- * @param hasHelmReleases - Detector for Helm release presence
  * @param topology - Complete topology structure with nodes and links
  * @returns Updated resource map with search result data integrated
  */
 export const addDiagramDetails = (
   resourceStatuses: ResourceStatuses,
   resourceMap: Record<string, ResourceMapObject>,
-  isClusterGrouped: boolean,
-  hasHelmReleases: HelmReleaseDetector,
   topology: Topology
 ): Record<string, ResourceMapObject> => {
   // Early return if required objects are missing or invalid
@@ -66,16 +54,14 @@ export const addDiagramDetails = (
     const searchResultArr: RelatedKindGroup[] = []
 
     resourceStatuses.data.searchResult.forEach((result: SearchResultItem) => {
-      const mappedResult = mapSingleApplication(deepClone(result), topology.hubClusterName || '')
+      const mappedResult = mapSingleApplication(deepClone(result))
       searchResultArr.push(...(mappedResult.related || []))
     })
     // Remove duplicates using Set
     related = Array.from(new Set(searchResultArr))
   } else {
     // Handle single search result
-    related =
-      mapSingleApplication(deepClone(resourceStatuses.data.searchResult[0]), topology.hubClusterName || '').related ||
-      []
+    related = mapSingleApplication(deepClone(resourceStatuses.data.searchResult[0])).related || []
   }
 
   // Store cluster objects and cluster names as returned by search
@@ -89,10 +75,6 @@ export const addDiagramDetails = (
     topology.hubClusterName || ''
   ) as ClusterInfo[]
 
-  const clusterNamesList: string[] = clustersObjects
-    .map((cluster) => cluster?.name ?? '')
-    .sort((a, b) => a.localeCompare(b))
-
   // Update topology nodes with cluster information
   if (topology.nodes) {
     // Find the main application node
@@ -100,9 +82,6 @@ export const addDiagramDetails = (
       topology.nodes.find(
         (node) => (node.id || '').startsWith('application--') && (node.type || '') === 'application'
       ) || {}
-
-    // Check if application has multiple subscriptions
-    const hasMultipleSubs: boolean = ((appNode as any).specs?.allSubscriptions || []).length > 1
 
     // Process each topology node to update cluster information
     topology.nodes.forEach((node) => {
@@ -112,15 +91,9 @@ export const addDiagramDetails = (
       }
 
       // Determine cluster names for the node based on its type
-      const nodeClusters: string[] =
-        node.type === 'subscription' ? clusterNamesList : (((node as any).specs?.clustersNames || []) as string[])
-
       // Set search clusters on the node
       if (!(node as any).specs) (node as any).specs = {}
-      ;(node as any).specs.searchClusters =
-        hasMultipleSubs && node.type !== 'application'
-          ? clustersObjects.filter((cls) => nodeClusters.includes(cls.name || ''))
-          : clustersObjects // Get all search clusters when single cluster node or main app node
+      ;(node as any).specs.searchClusters = clustersObjects
     })
 
     // Set cluster status on the application node
@@ -162,7 +135,7 @@ export const addDiagramDetails = (
     const relatedKindList: RelatedResourceItem[] = kindArray.items || []
 
     for (let i = 0; i < relatedKindList.length; i++) {
-      const { kind, cluster } = relatedKindList[i]
+      const { kind } = relatedKindList[i]
 
       // Skip old replica sets that are scaled down to 0
       if (kind.toLowerCase() === 'replicaset' && relatedKindList[i].desired === '0') {
@@ -170,8 +143,8 @@ export const addDiagramDetails = (
       }
 
       // Process resource name by removing pod template hash if present
-      // eslint-disable-next-line prefer-const
-      let { nameNoHash, deployableName }: NameProcessingResult = getNameWithoutPodHash(relatedKindList[i])
+
+      let { nameNoHash } = getNameWithoutPodHash(relatedKindList[i])
 
       // Handle virtual machine resources with special naming conventions
       if (isVirtualMachineResource(relatedKindList[i].label)) {
@@ -194,29 +167,6 @@ export const addDiagramDetails = (
       // For routes generated by Ingress, remove the route name hash
       const nameNoHashIngressPod: string = getRouteNameWithoutIngressHash(relatedKindList[i], nameNoHash)
 
-      // Remove Helm chart release information if Helm releases are detected
-      const nameWithoutChartRelease: string = getNameWithoutChartRelease(
-        relatedKindList[i],
-        nameNoHashIngressPod,
-        hasHelmReleases
-      )
-
-      // Compute the final resource name for mapping
-      let resourceName: string = computeResourceName(relatedKindList[i], deployableName, nameWithoutChartRelease, {
-        value: isClusterGrouped,
-      })
-
-      // Handle special case for local hub subscriptions
-      if (
-        kind.toLowerCase() === 'subscription' &&
-        cluster === topology.hubClusterName &&
-        (relatedKindList[i].localPlacement || '') === 'true' &&
-        resourceName.endsWith('-local')
-      ) {
-        // Match local hub subscription after removing -local suffix
-        resourceName = resourceName.replace(/-local$/, '')
-      }
-
       // Find the corresponding resource in the resource map
       const resourceMapForObject = Object.values(resourceMap).find(({ name, namespace, type, specs = {} }) => {
         const replacedType = type === 'project' ? 'namespace' : type
@@ -238,19 +188,19 @@ export const addDiagramDetails = (
         } else {
           // Handle direct resource matching
           return (
-            (kind.toLowerCase() === 'subscription' ? name === resourceName : name === nameNoHash) &&
+            name === nameNoHash &&
             namespace === relatedKindList[i].namespace &&
             replacedType === relatedKindList[i].kind.toLowerCase() &&
             ((specs.clustersNames || []).includes(relatedKindList[i].cluster) ||
               (specs.searchClusters || []).find((cls) => cls.name === relatedKindList[i].cluster) ||
-              relatedKindList[i].cluster === topology.hubClusterName) // Fallback to searchClusters if SubscriptionReport is not created
+              relatedKindList[i].cluster === topology.hubClusterName)
           )
         }
       })
 
       // Add the resource to the model if a matching resource map object is found
       if (resourceMapForObject) {
-        addResourceToModel(resourceMapForObject, kind, relatedKindList[i], nameWithoutChartRelease)
+        addResourceToModel(resourceMapForObject, kind, relatedKindList[i], nameNoHashIngressPod)
       }
     }
   })
@@ -268,10 +218,9 @@ export const addDiagramDetails = (
  * is built from the items section.
  *
  * @param application - Single search result item to be mapped
- * @param hubClusterName - Name of the hub cluster for filtering
  * @returns Mapped application with organized related resources
  */
-export const mapSingleApplication = (application: SearchResultItem, hubClusterName: string): SearchResultItem => {
+export const mapSingleApplication = (application: SearchResultItem): SearchResultItem => {
   const items = (application ? application.items || [] : []) || []
 
   // Initialize result with default structure or clone from first item
@@ -303,18 +252,11 @@ export const mapSingleApplication = (application: SearchResultItem, hubClusterNa
     // Query format: namespace:targetNamespace label:appLabel kind:<comma separated resource kinds>
     // This code moves all these items under the related section
     const kind = item.kind || ''
-    const cluster = item.cluster || ''
     const label = (item.label || '') as string
 
     // Preserve legitimate app objects for Argo app of apps pattern
     if (kind === 'application' && label.indexOf('app.kubernetes.io/instance=') === -1) {
       // This is a legitimate app object, leave it as is
-      return
-    }
-
-    // Preserve legitimate subscription objects on non-hub clusters
-    if (kind === 'subscription' && cluster !== hubClusterName) {
-      // This is a legitimate subscription object that needs no alteration
       return
     }
 

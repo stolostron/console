@@ -1,10 +1,9 @@
-/* Subscription cards */
-div.pf-v6-c-card__body.sub-card-container {
+div.pf-v6-c-card__body.source-card-container {
   padding: 2px;
   display: flex;
 }
 
-.sub-card-content {
+.source-card-content {
   margin-left: 10px;
   position: relative;
 }
@@ -44,28 +43,10 @@ div.pf-v6-c-card__body.sub-card-container {
   color: #5a6872;
 }
 
-.syncInProgress {
-  pointer-events: none;
-  color: #5a6872;
-}
-
 /* Search resource link */
 .details-item-link {
   color: #0066cc;
   text-decoration: none;
-}
-
-.subs-icon {
-  width: 16px;
-  height: 13px;
-  position: relative;
-}
-
-.set-time-window-link {
-  display: inline-block;
-  color: #0066cc;
-  text-decoration: none;
-  cursor: pointer;
 }
 
 .new-tab-icon {
@@ -79,8 +60,4 @@ div.pf-v6-c-card__body.sub-card-container {
 
 .new-tab-icon .argo-app-link {
   margin-left: 0px;
-}
-
-#set-time-window-link {
-  padding-left: 0;
 }
