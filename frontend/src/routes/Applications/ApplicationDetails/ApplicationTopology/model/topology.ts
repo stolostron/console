@@ -23,7 +23,7 @@ import type {
   OCPFluxApplicationModel,
 } from '../types'
 import { ToolbarControl } from '../topology/components/TopologyToolbar'
-import { Service, type Placement } from '../../../../../resources'
+import { Service, type GitOpsCluster, type Placement } from '../../../../../resources'
 import { analyzeTopology } from '../analysis/analyzeTopology'
 
 /**
@@ -131,12 +131,13 @@ export const getDiagramElements = (
   resourceStatuses: ResourceStatuses | null,
   canUpdateStatuses: boolean,
   t: Translator,
-  placements: Placement[] = []
+  placements: Placement[] = [],
+  gitOpsClusters: GitOpsCluster[] = []
 ): GetDiagramElementsResult => {
   const diagramElements = buildDiagramElements(topology, resourceStatuses, canUpdateStatuses, t)
 
   const alertsPromise = resourceStatuses
-    ? analyzeTopology(diagramElements.nodes, t, placements, (topology.hubClusterName as string) ?? '')
+    ? analyzeTopology(diagramElements.nodes, t, placements, (topology.hubClusterName as string) ?? '', gitOpsClusters)
     : undefined
 
   return { diagramElements, alertsPromise }

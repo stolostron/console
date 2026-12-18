@@ -1,6 +1,7 @@
 import { Dispatch, SetStateAction } from 'react'
 import type { TopologyAlert } from './analysis/analyzeTopology'
 import { ArgoApplication, Metadata, PlacementDecision, IResource } from '../../../../resources'
+import type { AppSetModelType } from '../../../../resources'
 import type { TFunction } from 'i18next'
 import { ArgoAppDetailsContainerData, ClusterDetailsContainerData } from './ApplicationTopology'
 
@@ -112,7 +113,7 @@ interface IAppSetData {
   placement?: IResource
   appSetApps: IResource[]
   appStatusByNameMap: Record<string, { health: { status: string }; sync: { status: string } }>
-  isAppSetPullModel?: boolean
+  appSetModelType?: AppSetModelType
 }
 
 // Core application model returned by getApplication

@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+const argoAgentPrincipalResourceProxyURL = "https://openshift-gitops-agent-principal-resource-proxy.openshift-gitops.svc"
+
 // Cluster is the aggregator subset of a managed cluster.
 type Cluster struct {
 	Name          string
@@ -175,23 +177,18 @@ func (e *Engine) applicationClusters(obj map[string]any, typ string, local *Clus
 		return []string{e.argoCluster(obj, clusters)}
 	case kindAppSet:
 		key := appSetMapKey(metaNamespace(obj), metaName(obj))
-		if isArgoPullModel(obj) {
-			return argoPullModelClusters(e.pulledAppSetMap[key])
+		modelType := e.getAppSetModelType(obj)
+		if modelType == manifestPullModel {
+			return argoManifestPullModelClusters(e.pulledAppSetMap[key])
 		}
-		return e.argoPushModelClusters(e.appSetAppsMap[key], local, clusters)
+		return e.argoAppDestinationClusters(e.appSetAppsMap[key], modelType, local, clusters)
 	}
 	return []string{e.hubClusterName()}
 }
 
-// isArgoPullModel returns true if the ApplicationSet uses OCM pull-model
-// (apps.open-cluster-management.io/ocm-managed-cluster annotation on the template).
-func isArgoPullModel(obj map[string]any) bool {
-	return nestedString(obj, "spec", "template", "metadata", "annotations", "apps.open-cluster-management.io/ocm-managed-cluster") != ""
-}
-
-// argoPullModelClusters collects unique cluster names from Search items for
+// argoManifestPullModelClusters collects unique cluster names from Search items for
 // pull-model ApplicationSets.
-func argoPullModelClusters(apps []map[string]any) []string {
+func argoManifestPullModelClusters(apps []map[string]any) []string {
 	set := map[string]struct{}{}
 	for _, app := range apps {
 		if c := searchStr(app, "cluster"); c != "" {
@@ -201,24 +198,27 @@ func argoPullModelClusters(apps []map[string]any) []string {
 	return setKeys(set)
 }
 
-// argoPushModelClusters resolves target clusters for push-model ApplicationSet
+// argoAppDestinationClusters resolves target clusters for push-model ApplicationSet
 // child Applications by inspecting each child's spec.destination.
-func (e *Engine) argoPushModelClusters(resources []map[string]any, local *Cluster, managed []Cluster) []string {
+func (e *Engine) argoAppDestinationClusters(resources []map[string]any, modelType string, local *Cluster, managed []Cluster) []string {
 	set := map[string]struct{}{}
 	localName := ""
 	if local != nil {
 		localName = local.Name
 	}
 	for _, resource := range resources {
-		isRemote := nestedString(resource, "status", "cluster") != ""
 		dest := nestedMap(resource, "spec", "destination")
 		destName := strVal(dest["name"])
 		destServer := strVal(dest["server"])
+		clusterHint := nestedString(resource, "status", "cluster")
+		if modelType == agentPushModel {
+			clusterHint = argoAgentName(destServer)
+		}
+		isRemote := clusterHint != ""
 		if (destName == "in-cluster" || destName == localName || isLocalClusterURL(destServer, local)) && !isRemote {
 			set[localName] = struct{}{}
 			continue
 		}
-		clusterHint := nestedString(resource, "status", "cluster")
 		if isRemote {
 			set[e.argoDestinationCluster(dest, managed, clusterHint, localName)] = struct{}{}
 			continue
@@ -226,6 +226,17 @@ func (e *Engine) argoPushModelClusters(resources []map[string]any, local *Cluste
 		set[e.argoDestinationCluster(dest, managed, "", localName)] = struct{}{}
 	}
 	return setKeys(set)
+}
+
+func argoAgentName(destServer string) string {
+	if !strings.Contains(destServer, argoAgentPrincipalResourceProxyURL) {
+		return ""
+	}
+	serverURL, err := url.Parse(destServer)
+	if err != nil {
+		return ""
+	}
+	return serverURL.Query().Get("agentName")
 }
 
 // isLocalClusterURL returns true if raw matches the hub's kube-apiserver URL
@@ -271,14 +282,18 @@ func (e *Engine) argoCluster(obj map[string]any, clusters []Cluster) string {
 }
 
 // argoDestinationCluster maps an Argo spec.destination (server URL or name) to
-// a managed cluster name. It checks cluster-proxy-addon URLs first, then
-// kube-apiserver URLs, and falls back to the destination name.
+// a managed cluster name. It checks agent principal resource proxy and
+// cluster-proxy-addon URLs first, then kube-apiserver URLs, and falls back to
+// the destination name.
 func (e *Engine) argoDestinationCluster(dest map[string]any, clusters []Cluster, cluster, hubName string) string {
 	if dest == nil {
 		return "unknown"
 	}
 	serverAPI := strVal(dest["server"])
 	if serverAPI != "" {
+		if cluster != "" && strings.Contains(serverAPI, argoAgentPrincipalResourceProxyURL) {
+			return cluster
+		}
 		if serverAPI == "https://kubernetes.default.svc" {
 			if cluster != "" {
 				return cluster

@@ -1,5 +1,8 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import type { TFunction } from 'i18next'
+import { createElement, type ReactElement } from 'react'
+import { Trans } from '~/lib/acm-i18next'
+import type { AppSetGenerator } from '~/resources'
 import type { IResource } from '../../../../../resources'
 import type { PulseColor, TopologyNode } from '../types'
 
@@ -22,11 +25,62 @@ export interface TopologyAlertAction {
 }
 
 export interface IBulletDescription {
-  title: string
+  title: string | ReactElement
   content?: string[]
-  /** Optional trailing link rendered after the title (e.g. documentation). */
-  link?: { label: string; url: string }
+  command?: string[]
+  link?: { label: string } & ({ url: string } | { syncNode: TopologyNode })
 }
+
+const quoteShellArgument = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`
+
+// In-cluster and proxy destinations are not external login endpoints.
+export const isLoginEndpoint = (server?: string): server is string =>
+  !!server &&
+  /^https?:\/\/(?:[\w.-]+|\[[\da-f:]+\])(?::\d+)?\/?$/i.test(server) &&
+  !/\.svc(?:\.cluster\.local)?(?=[:/]|$)/i.test(server)
+
+export const getGitOpsNamespaceLabelCommand = (server = '<cluster-api-url>', namespace = '<namespace>'): string[] => [
+  `oc login ${quoteShellArgument(server)} --token='<cluster-token>' &&`,
+  `  oc label namespace ${quoteShellArgument(namespace)} argocd.argoproj.io/managed-by=openshift-gitops`,
+]
+
+const APPLICATION_VALIDATION_REASON = 'ApplicationValidationError'
+const INVALID_SPEC_REASON = 'InvalidSpecError'
+const DUPLICATE_CLUSTER_NAMES_PATTERN =
+  /^(?:application destination spec is invalid:\s*)?there are \d+ clusters with the same name:/i
+
+export const isDuplicateClusterNamesError = (reason: string, message: string): boolean =>
+  (reason === APPLICATION_VALIDATION_REASON || reason === INVALID_SPEC_REASON) &&
+  DUPLICATE_CLUSTER_NAMES_PATTERN.test(message.trim())
+
+export const getDuplicateClusterNamesSuggestions = (
+  t: TFunction,
+  argoNamespace = 'openshift-gitops'
+): IBulletDescription[] => [
+  {
+    title: createElement(Trans, {
+      i18nKey:
+        'Manifest Push Application Sets <bold>cannot</bold> exist in the same environment as Agent Pull Application Sets. If you would like to use the new Agent Pull model, you will need to delete the Push Application Set secrets',
+      components: { bold: createElement('strong') },
+    }),
+    content: [],
+  },
+  {
+    title: t('To list these secrets, login to your hub cluster and run this command:'),
+    command: [
+      `oc get secrets -n ${quoteShellArgument(argoNamespace)} -o name | grep 'application-manager-cluster-secret$'`,
+    ],
+  },
+  {
+    title: t(
+      'You will need to delete the Push Application Sets that use these secrets. Then delete the secrets by logining into your hub cluster and running this command, then resynchronize the Application Set:'
+    ),
+    command: [
+      `oc get secrets -n ${quoteShellArgument(argoNamespace)} -o name | grep 'application-manager-cluster-secret$' | while IFS= read -r secret; do oc delete -n ${quoteShellArgument(argoNamespace)} "$secret"; done`,
+    ],
+  },
+  { title: t('Manifest Pull Application Sets should continue to work.') },
+]
 
 export interface TopologyAlertDescription {
   message: string
@@ -94,6 +148,35 @@ export interface IResourceCondition {
   reason?: string
   message: string
   status?: 'True' | 'False'
+}
+
+export const PLACEMENT_MATCH_LABEL = 'cluster.open-cluster-management.io/placement'
+
+/** @param generatorPath Path from spec to the generator entry, e.g. `generators.0` or `generators.0.matrix.generators.0` */
+export const getPlacementMatchLabelHighlightPath = (generatorPath: string): string =>
+  `ApplicationSet.spec.${generatorPath}.clusterDecisionResource.labelSelector.matchLabels.cluster.open-cluster-management.io/placement`
+
+export const collectReferencedPlacements = (
+  generators: AppSetGenerator[] | undefined
+): { placementName: string; generatorPath: string }[] => {
+  const referenced: { placementName: string; generatorPath: string }[] = []
+  const seen = new Set<string>()
+
+  const collectFrom = (items: AppSetGenerator[] | undefined, pathPrefix: string): void => {
+    items?.forEach((item, index) => {
+      const generatorPath = `${pathPrefix}.${index}`
+      const placementName = item.clusterDecisionResource?.labelSelector?.matchLabels?.[PLACEMENT_MATCH_LABEL]
+      if (placementName && !seen.has(placementName)) {
+        seen.add(placementName)
+        referenced.push({ placementName, generatorPath })
+      }
+      collectFrom(item.matrix?.generators, `${generatorPath}.matrix.generators`)
+      collectFrom(item.merge?.generators, `${generatorPath}.merge.generators`)
+    })
+  }
+
+  collectFrom(generators, 'generators')
+  return referenced
 }
 
 /** Determines whether a resource status condition represents an error state. */
@@ -276,6 +359,11 @@ const getTopologyAlertId = (title: string, description: TopologyAlertDescription
   return `${title}::${description.message}`
 }
 
+const formatErrorMessage = (message: string): string =>
+  message.replace(/\[(https?:\/\/[^,\s\]]+(?:[,\s]+https?:\/\/[^,\s\]]+)+)\]/g, (_, list: string) => {
+    return `[${list.split(/[\s,]+/)[0]}...]`
+  })
+
 /**
  * Creates and pushes a topology alert from a resource condition error.
  */
@@ -303,13 +391,13 @@ export const createTopologyErrorAlert = (
   )
 
   const bullets: IBulletDescription[] = otherErrors.map((error) => ({
-    title: error.message,
+    title: formatErrorMessage(error.message),
     content: [],
   }))
   bullets.push(...suggestions)
 
   const description: TopologyAlertDescription = {
-    message: firstError.message,
+    message: formatErrorMessage(firstError.message),
     bullets: bullets.length > 0 ? bullets : undefined,
   }
 
@@ -356,4 +444,66 @@ export const createTopologyAlert = (
     description,
     actions,
   }
+}
+
+export const dedupErrorConditions = (
+  errors: IFilteredConditionError[],
+  options: { consolidateByReason: boolean }
+): IFilteredConditionError[] => {
+  if (!options.consolidateByReason) {
+    const seenReasons = new Set<string>()
+
+    return errors.filter((filteredError) => {
+      const reasons = filteredError.errors.flatMap((filtered) => [
+        filtered.firstError.reason,
+        ...filtered.otherErrors.map((error) => error.reason),
+      ])
+
+      if (reasons.some((reason) => seenReasons.has(reason))) {
+        return false
+      }
+
+      reasons.forEach((reason) => seenReasons.add(reason))
+      return true
+    })
+  }
+
+  const errorsByReason = new Map<
+    string,
+    {
+      filteredError: IFilteredConditionError
+      firstError: IConditionError
+    }
+  >()
+
+  errors.forEach((filteredError) => {
+    filteredError.errors.forEach(({ firstError, otherErrors }) => {
+      const conditionErrors = [firstError, ...otherErrors]
+      conditionErrors.forEach((conditionError) => {
+        const existing = errorsByReason.get(conditionError.reason)
+        if (existing) {
+          if (conditionError.message.length > existing.firstError.message.length) {
+            existing.firstError = conditionError
+            existing.filteredError = filteredError
+          }
+          return
+        }
+
+        errorsByReason.set(conditionError.reason, {
+          filteredError,
+          firstError: conditionError,
+        })
+      })
+    })
+  })
+
+  return [...errorsByReason.values()].map(({ filteredError, firstError }) => ({
+    ...filteredError,
+    errors: [
+      {
+        firstError,
+        otherErrors: [],
+      },
+    ],
+  }))
 }

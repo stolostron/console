@@ -2,6 +2,7 @@
 
 // Lodash imports removed - using native TypeScript equivalents
 import type { TFunction } from 'i18next'
+import { AppSetModelType } from '../../../../../resources/resource'
 import { Placement } from '../../../../../resources/placement'
 import { PlacementDecision } from '../../../../../resources/placement-decision'
 import { getResource, listNamespacedResources } from '../../../../../resources/utils'
@@ -94,8 +95,10 @@ export async function getAppSetTopology(
     appSetClusters = [],
     appSetApps = [],
     appStatusByNameMap = {},
-    isAppSetPullModel = false,
+    appSetModelType = AppSetModelType.manifestPushModel,
   } = application
+  const isPullModel =
+    appSetModelType === AppSetModelType.manifestPullModel || appSetModelType === AppSetModelType.agentPullModel
   const allClusterNames = appSetClusters.map((cluster: AppSetCluster) => cluster.name)
   toolbarControl.setAllClusters?.(allClusterNames)
   const { activeTypes, activeClusters, activeApplications } = toolbarControl
@@ -129,7 +132,7 @@ export async function getAppSetTopology(
       appSetAppsFirstSeenAt,
       appSetClusters,
       appStatusByNameMap,
-      isAppSetPullModel,
+      appSetModelType,
       showApplicationPicker: appSetApps.length > 1,
     },
   }
@@ -187,7 +190,7 @@ export async function getAppSetTopology(
     if (
       Array.isArray(clusterDecisions) &&
       clusterDecisions.find((cluster: any) => cluster.clusterName === hubClusterName) &&
-      application.isAppSetPullModel
+      isPullModel
     ) {
       isArgoCDPullModelTargetLocalCluster = true
     }
@@ -373,7 +376,9 @@ export async function getAppSetTopology(
 }
 
 async function getAppSetResources(application: ApplicationModel) {
-  const { name, namespace, appSetClusters = [], appSetApps = [], isAppSetPullModel } = application
+  const { name, namespace, appSetClusters = [], appSetApps = [], appSetModelType } = application
+  const isPullModel =
+    appSetModelType === AppSetModelType.manifestPullModel || appSetModelType === AppSetModelType.agentPullModel
   const allClusterNames = appSetClusters.map((cluster: AppSetCluster) => cluster.name)
   // first get all applications that belong to this appset
   if (appSetApps.length === 0) {
@@ -410,7 +415,7 @@ async function getAppSetResources(application: ApplicationModel) {
     applicationResourceMap[keyAppName][clusterName ?? ''] = resourceList
   }
 
-  if (isAppSetPullModel) {
+  if (isPullModel) {
     // local Application resources do not have status.resources; use search to find related resources
     const appsetSearchResult = await searchClient.query({
       query: SearchResultItemsAndRelatedItemsDocument,

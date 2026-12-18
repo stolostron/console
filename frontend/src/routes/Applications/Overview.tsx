@@ -41,6 +41,7 @@ import {
   ApplicationSetKind,
   ApplicationStatuses,
   ApplicationStatusMap,
+  AppSetModelType,
   ArgoApplication,
   ArgoApplicationApiVersion,
   ArgoApplicationKind,
@@ -78,7 +79,6 @@ import {
   getResourceTimestamp,
   getSearchLink,
   isResourceTypeOf,
-  getApplicationModel,
 } from './helpers/resource-helper'
 
 import { IApplicationResource } from './model/application-resource'
@@ -447,24 +447,34 @@ export function ApplicationSourcesCell(props: Readonly<{ resource: IResource; se
   )
 }
 
+const getApplicationModelInfo = (
+  t: TFunction,
+  modelType?: AppSetModelType
+): { label: string; color: 'blue' | 'purple' | 'teal' | 'green' } | undefined => {
+  switch (modelType) {
+    case AppSetModelType.agentPullModel:
+      return { label: t('Agent pull'), color: 'blue' }
+    case AppSetModelType.agentPushModel:
+      return { label: t('Agent push'), color: 'teal' }
+    case AppSetModelType.manifestPullModel:
+      return { label: t('ManifestWork pull'), color: 'purple' }
+    case AppSetModelType.manifestPushModel:
+      return { label: t('ManifestWork push'), color: 'green' }
+    default:
+      return undefined
+  }
+}
+
 function ApplicationModelCell({ resource }: Readonly<{ resource: IApplicationResource }>) {
   const { t } = useTranslation()
-  const model = getApplicationModel(resource)
-  if (model === 'agent') {
-    return (
-      <Label color="blue" isCompact>
-        {t('Agent pull')}
-      </Label>
-    )
-  }
-  if (model === 'manifestwork') {
-    return (
-      <Label color="purple" isCompact>
-        {t('ManifestWork pull')}
-      </Label>
-    )
-  }
-  return <span>-</span>
+  const model = getApplicationModelInfo(t, resource.uidata?.appSetModelType)
+  return model ? (
+    <Label color={model.color} isCompact>
+      {t(model.label)}
+    </Label>
+  ) : (
+    <span>-</span>
+  )
 }
 
 function renderApplicationSourcesCell(resource: IResource, search: string) {
@@ -678,13 +688,11 @@ function ApplicationsOverviewContent() {
       {
         header: t('Model'),
         cell: renderApplicationModelCell,
-        tooltip: t('Displays the GitOps model for pull-model ApplicationSets.'),
+        tooltip: t('Displays the GitOps model for ApplicationSets.'),
         transforms: [cellWidth(10)],
         exportContent: (resource) => {
-          const model = getApplicationModel(resource)
-          if (model === 'agent') return t('Agent pull')
-          if (model === 'manifestwork') return t('ManifestWork pull')
-          return '-'
+          const model = getApplicationModelInfo(t, resource.uidata?.appSetModelType)
+          return model ? t(model.label) : '-'
         },
         id: 'model',
         order: 3,

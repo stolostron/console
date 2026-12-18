@@ -13,6 +13,7 @@ import { ILogsModalProps, LogsModal } from './modals/LogsModal'
 import { IViewRepositoryModalProps, ViewRepositoryModal } from './modals/ViewRepositoryModal'
 import { processResourceActionLink } from './helpers/diagram-helpers'
 import { getDiagramElements } from './model/topology'
+import { useApplicationGitOpsMode } from '~/hooks/useApplicationGitOpsMode'
 import type { TopologyAlert } from './analysis/analyzeTopology'
 import type { TopologyNode } from './types'
 import { DrawerShapes } from './components/DrawerShapes'
@@ -65,6 +66,7 @@ export function ApplicationTopologyPageContent() {
   const { t } = useTranslation()
   const { placementsState } = useSharedAtoms()
   const placements = useSharedValue(placementsState)
+  const { gitOpsClusters } = useApplicationGitOpsMode()
   const { refreshTime, topology, statuses, application } = applicationData
   let hubClusterName = ''
   if (topology) {
@@ -178,7 +180,8 @@ export function ApplicationTopologyPageContent() {
       statuses,
       canUpdateStatuses,
       t,
-      placements
+      placements,
+      gitOpsClusters
     )
 
     if (isCancelled) {
@@ -241,7 +244,7 @@ export function ApplicationTopologyPageContent() {
       setIsAnalyzing(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startup, refreshTime])
+  }, [startup, refreshTime, gitOpsClusters])
 
   const handleResourceUpdateSuccess = useCallback((nodeId: string) => {
     setProcessingSave({

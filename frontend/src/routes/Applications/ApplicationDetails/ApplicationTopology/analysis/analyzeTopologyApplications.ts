@@ -7,28 +7,10 @@ import type { IFilteredConditionError, IResourcesWithStatus, TopologyAlert } fro
 import type { AnalyzeTopologyHealthResult } from './analyzeTopologyHealth'
 import { setPartialUnhealthyDeploymentNodePulses } from './analyzeTopologyHealth'
 import { createSuggestsApplication } from './createSuggestsApplication'
-import { createTopologyAlert, extractConditionsErrors } from './utils'
+import { createTopologyAlert, dedupErrorConditions, extractConditionsErrors } from './utils'
 
 const MAX_PULL_APP_FETCHES = 3
 const MAX_CONDITION_ERROR_ALERTS = 3
-
-const dedupeAppSetAppsErrorsByReason = (errors: IFilteredConditionError[]): IFilteredConditionError[] => {
-  const seenReasons = new Set<string>()
-
-  return errors.filter((appSetAppsError) => {
-    const reasons = appSetAppsError.errors.flatMap((filtered) => [
-      filtered.firstError.reason,
-      ...filtered.otherErrors.map((error) => error.reason),
-    ])
-
-    if (reasons.some((reason) => seenReasons.has(reason))) {
-      return false
-    }
-
-    reasons.forEach((reason) => seenReasons.add(reason))
-    return true
-  })
-}
 
 /**
  * Analyzes ApplicationSet application condition errors and pull-model fetch failures.
@@ -45,13 +27,13 @@ export const analyzeTopologyApplications = async (
     return []
   }
 
-  const { appMap, badResourceMap, hasApplicationIssues, appsetClusters, isAppSetPullModel } = health
+  const { appMap, badResourceMap, hasApplicationIssues, appsetClusters, isAppSetManifestPullModel } = health
   const namespace = appSet.namespace
 
   /////////////////////////////////////////////
   // get condition errors of applications in appMap
   /////////////////////////////////////////////
-  if (isAppSetPullModel) {
+  if (isAppSetManifestPullModel) {
     const entries = Object.entries(appMap).slice(0, MAX_PULL_APP_FETCHES)
     await Promise.all(
       entries.map(async ([mapKey, app]) => {
@@ -109,10 +91,9 @@ export const analyzeTopologyApplications = async (
       .map((mapKey) => appMap[mapKey])
       .filter((app): app is IResource => app !== undefined) as IResourcesWithStatus[]
 
-    appSetAppsErrors = dedupeAppSetAppsErrorsByReason(extractConditionsErrors(badAppResources, t)).slice(
-      0,
-      MAX_CONDITION_ERROR_ALERTS
-    )
+    appSetAppsErrors = dedupErrorConditions(extractConditionsErrors(badAppResources, t), {
+      consolidateByReason: false,
+    }).slice(0, MAX_CONDITION_ERROR_ALERTS)
 
     if (appSetAppsErrors.length > 0) {
       appSetAppsErrors.forEach((appSetAppsError) => {

@@ -2,6 +2,7 @@
 
 import { getTopology, getDiagramElements, processNodeData, getTopologyElements } from './topology'
 import { t } from '~/lib/test-helpers'
+import { AppSetModelType } from '~/resources'
 
 import type {
   Topology,
@@ -138,7 +139,7 @@ describe('topology', () => {
         isAppSet: false,
         isOCPApp: false,
         isFluxApp: false,
-        isAppSetPullModel: false,
+        appSetModelType: AppSetModelType.manifestPushModel,
       }
 
       const expectedTopology: Topology = {
@@ -177,7 +178,7 @@ describe('topology', () => {
         isAppSet: true,
         isOCPApp: false,
         isFluxApp: false,
-        isAppSetPullModel: false,
+        appSetModelType: AppSetModelType.manifestPushModel,
       }
 
       const expectedTopology: Topology = {
@@ -209,7 +210,7 @@ describe('topology', () => {
         isAppSet: false,
         isOCPApp: true,
         isFluxApp: false,
-        isAppSetPullModel: false,
+        appSetModelType: AppSetModelType.manifestPushModel,
       }
 
       const expectedTopology: Topology = {
@@ -241,7 +242,7 @@ describe('topology', () => {
         isAppSet: false,
         isOCPApp: false,
         isFluxApp: true,
-        isAppSetPullModel: false,
+        appSetModelType: AppSetModelType.manifestPushModel,
       }
 
       const expectedTopology: Topology = {
@@ -273,7 +274,7 @@ describe('topology', () => {
         isAppSet: false,
         isOCPApp: false,
         isFluxApp: false,
-        isAppSetPullModel: false,
+        appSetModelType: AppSetModelType.manifestPushModel,
       }
 
       const result = await getTopology(

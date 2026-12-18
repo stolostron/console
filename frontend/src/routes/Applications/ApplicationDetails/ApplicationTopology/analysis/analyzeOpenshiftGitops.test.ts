@@ -1,9 +1,10 @@
 /* Copyright Contributors to the Open Cluster Management project */
 import { t } from '~/lib/test-helpers'
+import { AppSetModelType } from '~/resources'
 import { fleetResourceRequest } from '../../../../../resources/utils/fleet-resource-request'
 import { searchClient } from '../../../../Search/search-sdk/search-client'
 import { analyzeTopologyHealth } from './analyzeTopologyHealth'
-import { checkOpenshiftGitops } from './checkOpenshiftGitops'
+import { analyzeOpenshiftGitops } from './analyzeOpenshiftGitops'
 import type { TopologyAlert } from './utils'
 import { CLUSTER_NAME, createAppSetNode } from './__fixtures__/topologyAnalysisFixtures'
 
@@ -20,7 +21,7 @@ jest.mock('../../../../Search/search-sdk/search-client', () => ({
 const mockFleetResourceRequest = fleetResourceRequest as jest.MockedFunction<typeof fleetResourceRequest>
 const mockSearchQuery = searchClient.query as jest.Mock
 
-describe.skip('checkOpenshiftGitops', () => {
+describe.skip('analyzeOpenshiftGitops', () => {
   beforeEach(() => {
     mockFleetResourceRequest.mockReset()
     mockSearchQuery.mockReset()
@@ -29,10 +30,10 @@ describe.skip('checkOpenshiftGitops', () => {
 
   it('does nothing for push-model application sets', async () => {
     const alerts: TopologyAlert[] = []
-    const appSet = createAppSetNode({ specs: { isAppSetPullModel: false } })
+    const appSet = createAppSetNode({ specs: { appSetModelType: AppSetModelType.manifestPushModel } })
     const health = analyzeTopologyHealth(appSet, [])
 
-    await checkOpenshiftGitops(appSet, [appSet], health, alerts, t)
+    await analyzeOpenshiftGitops(appSet, [appSet], health, alerts, t)
 
     expect(mockFleetResourceRequest).not.toHaveBeenCalled()
     expect(mockSearchQuery).not.toHaveBeenCalled()
@@ -42,13 +43,13 @@ describe.skip('checkOpenshiftGitops', () => {
   it('creates a GitOps operator missing alert for pull-model clusters', async () => {
     const alerts: TopologyAlert[] = []
     mockFleetResourceRequest.mockResolvedValue({ errorMessage: 'not found' } as never)
-    const appSet = createAppSetNode({ specs: { isAppSetPullModel: true } })
+    const appSet = createAppSetNode({ specs: { appSetModelType: AppSetModelType.manifestPullModel } })
     const health = {
       ...analyzeTopologyHealth(appSet, []),
       unhealthyClusterSet: new Set([CLUSTER_NAME]),
     }
 
-    await checkOpenshiftGitops(appSet, [appSet], health, alerts, t)
+    await analyzeOpenshiftGitops(appSet, [appSet], health, alerts, t)
 
     expect(mockFleetResourceRequest).toHaveBeenCalledWith('GET', CLUSTER_NAME, {
       apiVersion: 'operators.coreos.com/v1alpha1',
@@ -86,13 +87,13 @@ describe.skip('checkOpenshiftGitops', () => {
       kind: 'Subscription',
       metadata: { name: 'openshift-gitops-operator' },
     } as never)
-    const appSet = createAppSetNode({ specs: { isAppSetPullModel: true } })
+    const appSet = createAppSetNode({ specs: { appSetModelType: AppSetModelType.manifestPullModel } })
     const health = {
       ...analyzeTopologyHealth(appSet, []),
       unhealthyClusterSet: new Set([CLUSTER_NAME]),
     }
 
-    await checkOpenshiftGitops(appSet, [appSet], health, alerts, t)
+    await analyzeOpenshiftGitops(appSet, [appSet], health, alerts, t)
 
     expect(alerts).toEqual([])
   })
@@ -102,7 +103,7 @@ describe.skip('checkOpenshiftGitops', () => {
     mockFleetResourceRequest.mockResolvedValue({ errorMessage: 'not found' } as never)
     const appSet = createAppSetNode({
       specs: {
-        isAppSetPullModel: true,
+        appSetModelType: AppSetModelType.manifestPullModel,
         appSetClusters: [{ name: 'c1' }, { name: 'c2' }, { name: 'c3' }, { name: 'c4' }],
       },
     })
@@ -111,7 +112,7 @@ describe.skip('checkOpenshiftGitops', () => {
       unhealthyClusterSet: new Set(['c1', 'c2', 'c3', 'c4']),
     }
 
-    await checkOpenshiftGitops(appSet, [appSet], health, alerts, t)
+    await analyzeOpenshiftGitops(appSet, [appSet], health, alerts, t)
 
     expect(mockFleetResourceRequest).toHaveBeenCalledTimes(3)
   })
@@ -119,22 +120,22 @@ describe.skip('checkOpenshiftGitops', () => {
   it('ignores fleet request failures', async () => {
     const alerts: TopologyAlert[] = []
     mockFleetResourceRequest.mockRejectedValue(new Error('network'))
-    const appSet = createAppSetNode({ specs: { isAppSetPullModel: true } })
+    const appSet = createAppSetNode({ specs: { appSetModelType: AppSetModelType.manifestPullModel } })
     const health = {
       ...analyzeTopologyHealth(appSet, []),
       unhealthyClusterSet: new Set([CLUSTER_NAME]),
     }
 
-    await expect(checkOpenshiftGitops(appSet, [appSet], health, alerts, t)).resolves.toBe(false)
+    await expect(analyzeOpenshiftGitops(appSet, [appSet], health, alerts, t)).resolves.toBe(false)
     expect(alerts).toEqual([])
   })
 
   it('skips pull-model verification when there are no unhealthy clusters', async () => {
     const alerts: TopologyAlert[] = []
-    const appSet = createAppSetNode({ specs: { isAppSetPullModel: true } })
+    const appSet = createAppSetNode({ specs: { appSetModelType: AppSetModelType.manifestPullModel } })
     const health = analyzeTopologyHealth(appSet, [])
 
-    await checkOpenshiftGitops(appSet, [appSet], health, alerts, t)
+    await analyzeOpenshiftGitops(appSet, [appSet], health, alerts, t)
 
     expect(mockFleetResourceRequest).not.toHaveBeenCalled()
     expect(mockSearchQuery).not.toHaveBeenCalled()

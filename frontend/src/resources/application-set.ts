@@ -2,6 +2,7 @@
 import { Metadata } from './metadata'
 import { Selector } from './selector'
 import { IResource, IResourceDefinition } from './resource'
+import type { AppSetModelType } from './resource'
 import { ArgoSyncPolicy, ArgoSource } from './argo-application'
 
 export const ApplicationSetApiVersion = 'argoproj.io/v1alpha1'
@@ -64,5 +65,6 @@ export interface ApplicationSet extends IResource {
   }
   uidata?: {
     appSetPlacementData: AppSetPlacementDataType
+    appSetModelType?: AppSetModelType
   }
 }

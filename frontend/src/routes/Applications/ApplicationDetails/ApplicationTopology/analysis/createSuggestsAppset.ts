@@ -5,7 +5,12 @@ import stringSimilarity from 'string-similarity'
 import type { ApplicationSet } from '~/resources'
 import type { TopologyNode } from '../types'
 import type { IFilteredConditionError, TopologyAlert } from './analyzeTopology'
-import { createTopologyErrorAlert, TopologyAlertActionType } from './utils'
+import {
+  createTopologyErrorAlert,
+  getDuplicateClusterNamesSuggestions,
+  isDuplicateClusterNamesError,
+  TopologyAlertActionType,
+} from './utils'
 
 const APPLICATION_GENERATION_FROM_PARAMS_REASON = 'ApplicationGenerationFromParamsError'
 const NO_CLUSTER_DECISION_RESOURCES_MESSAGE = 'no clusterDecisionResources found'
@@ -56,6 +61,8 @@ export const createSuggestsAppset = (
         singleError,
         t
       )
+    } else if (isDuplicateClusterNamesError(reason, message)) {
+      createTopologyErrorAlert(getDuplicateClusterNamesSuggestions(t), [], alerts, singleError, t)
     } else {
       const currentYaml = jsYaml.dump(applicationSet.spec.template?.spec?.destination ?? {}, { indent: 2 }).split('\n')
       const suggestions = [{ title: t('Current destinations'), content: currentYaml }]

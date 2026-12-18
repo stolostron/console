@@ -2,10 +2,14 @@
 
 const mockTopologyProps: { current?: Record<string, unknown> } = {}
 
-jest.mock('~/shared-atoms', () => ({
-  useSharedAtoms: () => ({ placementsState: {} }),
-  useSharedValue: () => [],
-}))
+jest.mock('~/shared-atoms', () => {
+  const emptyValues: unknown[] = []
+  return {
+    useSharedAtoms: () => ({ placementsState: {} }),
+    useSharedSelectors: () => ({ isArgoCDAgentModeEnabledValue: false }),
+    useSharedValue: () => emptyValues,
+  }
+})
 
 jest.mock('~/lib/acm-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -235,11 +239,17 @@ describe('ApplicationTopologyPageContent', () => {
   })
 
   it('clears alerts when alerts promise rejects', async () => {
+    let rejectAlerts: (reason?: unknown) => void = () => {}
     mockGetDiagramElements.mockReturnValue({
       diagramElements: { nodes: [], links: [] },
-      alertsPromise: Promise.reject(new Error('analyze failed')),
+      alertsPromise: new Promise((_, reject) => {
+        rejectAlerts = reject
+      }),
     })
     renderTopology()
+    await act(async () => {
+      rejectAlerts(new Error('analyze failed'))
+    })
     await waitFor(() => expect(screen.getByTestId('alerts-count')).toHaveTextContent('0'))
   })
 
