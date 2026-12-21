@@ -174,10 +174,6 @@ const getStatus = (node: {
       status = NodeStatus.default
       statusIcon = statusToIconMap['sync']
       break
-    case 'blocked':
-      status = NodeStatus.success
-      statusIcon = statusToIconMap['blocked']
-      break
     /* istanbul ignore next */
     default:
       break

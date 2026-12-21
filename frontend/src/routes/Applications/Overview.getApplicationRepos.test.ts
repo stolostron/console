@@ -11,9 +11,6 @@ import {
 import { getApplicationRepos } from './Overview'
 
 describe('getApplicationRepos', () => {
-  const mockSubscriptions: any[] = []
-  const mockChannels: any[] = []
-
   describe('Argo Applications', () => {
     it('should return git type for application with path property', () => {
       const gitApplication: ArgoApplication = {
@@ -32,7 +29,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(gitApplication, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(gitApplication)
 
       expect(result).toHaveLength(1)
       expect(result![0].type).toBe('git')
@@ -58,7 +55,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(helmApplication, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(helmApplication)
 
       expect(result).toHaveLength(1)
       expect(result![0].type).toBe('helmrepo')
@@ -85,7 +82,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(mixedApplication, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(mixedApplication)
 
       expect(result).toHaveLength(1)
       expect(result![0].type).toBe('helmrepo')
@@ -110,7 +107,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(defaultApplication, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(defaultApplication)
 
       expect(result).toHaveLength(1)
       expect(result![0].type).toBe('git')
@@ -129,7 +126,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(noSourceApplication, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(noSourceApplication)
 
       expect(result).toHaveLength(0)
     })
@@ -152,7 +149,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(incompleteSourceApplication, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(incompleteSourceApplication)
 
       expect(result).toHaveLength(0)
     })
@@ -180,7 +177,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(gitApplicationSet, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(gitApplicationSet)
 
       expect(result).toHaveLength(1)
       expect(result![0].type).toBe('git')
@@ -209,7 +206,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(helmApplicationSet, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(helmApplicationSet)
 
       expect(result).toHaveLength(1)
       expect(result![0].type).toBe('helmrepo')
@@ -245,7 +242,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(multiSourceApplicationSet, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(multiSourceApplicationSet)
 
       expect(result).toHaveLength(2)
       expect(result![0].type).toBe('git')
@@ -279,7 +276,7 @@ describe('getApplicationRepos', () => {
         },
       }
 
-      const result = getApplicationRepos(defaultSourceApplicationSet, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(defaultSourceApplicationSet)
 
       expect(result).toHaveLength(1)
       expect(result![0].type).toBe('git')
@@ -295,7 +292,7 @@ describe('getApplicationRepos', () => {
         metadata: { name: 'test-deployment', namespace: 'test' },
       }
 
-      const result = getApplicationRepos(nonArgoResource as any, mockSubscriptions, mockChannels)
+      const result = getApplicationRepos(nonArgoResource as any)
 
       expect(result).toBeUndefined()
     })

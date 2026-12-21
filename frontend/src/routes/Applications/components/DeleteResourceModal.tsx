@@ -9,7 +9,7 @@ import { Fragment, ReactNode, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Trans } from '../../../lib/acm-i18next'
 import { deleteApplication } from '../../../lib/delete-application'
-import { ApplicationKind, ApplicationSetKind, IResource, PlacementApiVersion } from '../../../resources'
+import { ApplicationSetKind, IResource, PlacementApiVersion } from '../../../resources'
 import '../css/DeleteResourceModal.css'
 
 export interface IDeleteResourceModalProps {
@@ -18,8 +18,6 @@ export interface IDeleteResourceModalProps {
   resource: IResource
   warnings?: ReactNode
   loading: boolean
-  selected?: any[]
-  shared?: any[]
   appSetPlacement?: string
   appSetsSharingPlacement?: string[]
   appKind: string
@@ -31,7 +29,6 @@ export interface IDeleteResourceModalProps {
 }
 
 export function DeleteResourceModal(props: IDeleteResourceModalProps | { open: false }) {
-  const [removeAppResources, setRemoveAppResources] = useState<boolean>(false)
   const [removeAppSetResource, setRemoveAppSetResource] = useState<boolean>(false)
   const [deleteResourceError, setDeleteResourceError] = useState<string | undefined>(undefined)
   const [isDeleting, setIsDeleting] = useState<boolean>(false)
@@ -39,10 +36,6 @@ export function DeleteResourceModal(props: IDeleteResourceModalProps | { open: f
 
   if (props.open === false) {
     return <></>
-  }
-
-  const toggleRemoveAppRsources = () => {
-    setRemoveAppResources(!removeAppResources)
   }
 
   const toggleRemoveAppSetResources = () => {
@@ -54,13 +47,7 @@ export function DeleteResourceModal(props: IDeleteResourceModalProps | { open: f
     setIsDeleting(true)
 
     let childResources: any[] = []
-    if (props.resource.kind === ApplicationKind && removeAppResources && props.selected) {
-      childResources = props.selected
-    } else if (
-      props.resource.kind === ApplicationSetKind &&
-      removeAppSetResource &&
-      !props.appSetsSharingPlacement?.length
-    ) {
+    if (props.resource.kind === ApplicationSetKind && removeAppSetResource && !props.appSetsSharingPlacement?.length) {
       childResources = [
         {
           apiVersion: PlacementApiVersion,
@@ -74,7 +61,6 @@ export function DeleteResourceModal(props: IDeleteResourceModalProps | { open: f
     deleteApplication(props.resource, childResources, props.deleted)
       .promise.then(() => {
         setIsDeleting(false)
-        setRemoveAppResources(false)
         setRemoveAppSetResource(false)
         props.close()
         if (props.redirect) {
@@ -96,10 +82,7 @@ export function DeleteResourceModal(props: IDeleteResourceModalProps | { open: f
   }
 
   const renderConfirmCheckbox = () => {
-    const isAppKind = props.appKind === ApplicationKind
-    const appTypeMsg = isAppKind
-      ? props.t('Remove Application related resources')
-      : props.t('Remove ApplicationSet related resources')
+    const appTypeMsg = props.t('Remove ApplicationSet related resources')
 
     return (
       <Fragment>
@@ -115,48 +98,12 @@ export function DeleteResourceModal(props: IDeleteResourceModalProps | { open: f
         <div className="remove-app-modal-content-data">
           <Checkbox
             id={'remove-app-resources'}
-            isChecked={isAppKind ? removeAppResources : removeAppSetResource}
-            onChange={isAppKind ? toggleRemoveAppRsources : toggleRemoveAppSetResources}
+            isChecked={removeAppSetResource}
+            onChange={toggleRemoveAppSetResources}
             label={appTypeMsg}
           />
         </div>
       </Fragment>
-    )
-  }
-
-  const renderSharedResources = () => {
-    return (
-      props.shared &&
-      props.shared.length > 0 && (
-        <div className="shared-resource-content">
-          <div>
-            <ExclamationTriangleIcon />
-          </div>
-          <div>
-            <p>{props.t('This application uses the following shared resources, which are not removable:')}</p>
-            <div>
-              <ul>
-                {props.shared.map((child) => {
-                  const siblingResources = child.siblingApps || child.siblingSubs || []
-                  return (
-                    <div className="sibling-resource-content" key={child.id}>
-                      <li>
-                        {child.label}
-                        {siblingResources.length > 0 && (
-                          <span>
-                            <span className="italic-font">&nbsp;{props.t('Shared with:')}&nbsp;</span>
-                            {siblingResources.join(', ')}
-                          </span>
-                        )}
-                      </li>
-                    </div>
-                  )
-                })}
-              </ul>
-            </div>
-          </div>
-        </div>
-      )
     )
   }
 
@@ -199,54 +146,7 @@ export function DeleteResourceModal(props: IDeleteResourceModalProps | { open: f
   }
 
   const modalBody = () => {
-    if (props.appKind === ApplicationKind) {
-      return props.selected && props.selected.length > 0 ? (
-        <div className="remove-app-modal-content">
-          {renderConfirmCheckbox()}
-          <div>
-            <ul>
-              {props.selected.map((child) => {
-                const filteredChildren: any[] = []
-                if (child.subChildResources) {
-                  child.subChildResources.forEach((sub: any) => {
-                    if (!sub.includes(child.name)) {
-                      filteredChildren.push(sub)
-                    }
-                  })
-                }
-
-                return (
-                  <div className="remove-app-modal-content-data" key={child.id}>
-                    <li>
-                      {child.label}
-                      {filteredChildren.length > 0 && (
-                        <div className="sub-child-resource-content">
-                          <div>
-                            <ExclamationTriangleIcon />
-                          </div>
-                          <div>
-                            <p>
-                              {props.t('This subscription deploys the following resources, which will be removed:')}
-                            </p>
-                            <p>{filteredChildren.join(', ')}</p>
-                          </div>
-                        </div>
-                      )}
-                    </li>
-                  </div>
-                )
-              })}
-            </ul>
-          </div>
-          {renderSharedResources()}
-        </div>
-      ) : (
-        <div className="remove-app-modal-content">
-          {props.t('Are you sure that you want to continue?')}
-          {renderSharedResources()}
-        </div>
-      )
-    } else if (props.appKind === ApplicationSetKind) {
+    if (props.appKind === ApplicationSetKind) {
       return (
         props.appSetApps &&
         props.appSetApps.length > 0 && (
@@ -288,7 +188,6 @@ export function DeleteResourceModal(props: IDeleteResourceModalProps | { open: f
       aria-label={modalTitle}
       showClose={true}
       onClose={() => {
-        setRemoveAppResources(false)
         setRemoveAppSetResource(false)
         setDeleteResourceError(undefined)
         props.close()
@@ -311,7 +210,6 @@ export function DeleteResourceModal(props: IDeleteResourceModalProps | { open: f
           variant="link"
           isDisabled={isDeleting}
           onClick={() => {
-            setRemoveAppResources(false)
             setRemoveAppSetResource(false)
             setDeleteResourceError(undefined)
             props.close()

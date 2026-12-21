@@ -112,15 +112,11 @@ export function getArgoTopology(
       isDesign: true,
       resourceCount: 0,
       raw: application.app,
-      activeChannel: application.activeChannel,
-      allSubscriptions: [],
-      allChannels: [],
       allClusters: {
         isLocal: clusterNames.includes(hubClusterName),
         remoteCount: clusterNames.includes(hubClusterName) ? clusterNames.length - 1 : clusterNames.length,
       },
       clusterNames,
-      channels: application.channels,
       relatedApps,
     },
   })
@@ -132,7 +128,6 @@ export function getArgoTopology(
   const source = (application.app?.spec?.source?.path ?? '') as string
   const clusterId = addClusters(
     appId,
-    undefined, // No subscription for Argo apps
     source,
     clusterNames,
     clusters.filter(

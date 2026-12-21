@@ -4,16 +4,8 @@ import type { TFunction } from 'i18next'
 import AcmTimestamp from '../../../../../lib/AcmTimestamp'
 import { ArgoApplication } from '../../../../../resources'
 import { showAnsibleJobDetails } from '../helpers/ansible-task'
+import { addDetails, addNodeServiceLocation, addOCPRouteLocation, createEditLink } from '../helpers/diagram-helpers'
 import {
-  addDetails,
-  addNodeServiceLocation,
-  addOCPRouteLocation,
-  addPropertyToList,
-  createEditLink,
-  getNodePropery,
-} from '../helpers/diagram-helpers'
-import {
-  filterSubscriptionObject,
   getActiveFilterCodes,
   getClusterName,
   getTargetNsForNode,
@@ -21,7 +13,6 @@ import {
   nodeMustHavePods,
   showMissingClusterDetails,
 } from '../helpers/diagram-helpers-utils'
-import { isSearchAvailable } from '../helpers/search-helper'
 import type {
   ActiveFilters,
   ArgoApp,
@@ -32,9 +23,7 @@ import type {
   ResourceItem,
   StateNames,
   StatusType,
-  SubscriptionItem,
   TopologyNodeWithStatus,
-  WindowStatusArray,
 } from '../types'
 import { safeGet } from '../utils'
 import {
@@ -90,7 +79,6 @@ export const setResourceDeployStatus = (
   // Skip resources with pods or certain design-time resources
   if (
     nodeMustHavePods(node) ||
-    node.type === 'package' ||
     (!isDeployable &&
       [
         'application',
@@ -99,7 +87,6 @@ export const setResourceDeployStatus = (
         'placement',
         'placementDecision',
         'cluster',
-        'subscription',
         'ocpapplication',
         'fluxapplication',
       ].includes(node.type) &&
@@ -419,278 +406,6 @@ export const setPodDeployStatus = (
   })
 
   return details
-} ///////////////////////////////////////////////////////////
-//////////////////// SUBSCRIPTION /////////////////////////
-///////////////////////////////////////////////////////////
-/**
- * Sets deployment status details for subscription nodes, including cluster
- * deployment status and time window information.
- *
- * @param node - The subscription node
- * @param details - Array to add detail items to
- * @param activeFilters - Active status filters
- * @param t - Translation function
- * @param hubClusterName - Name of the hub cluster
- * @returns Updated details array
- */
-
-export const setSubscriptionDeployStatus = (
-  node: TopologyNodeWithStatus,
-  details: DetailItem[],
-  activeFilters: ActiveFilters,
-  t: TFunction,
-  hubClusterName: string
-): DetailItem[] => {
-  const { resourceStatuses = new Set() } = activeFilters
-  const activeFilterCodes = getActiveFilterCodes(resourceStatuses)
-  const isDesign = safeGet<boolean>(node, specIsDesign, false)
-
-  // Only process design-time subscriptions (not deployable ones)
-  if (safeGet<string>(node, 'type', '') !== 'subscription' || isDeployableResource(node) || !isDesign) {
-    return details
-  }
-
-  // Time window configuration
-  const timeWindow = safeGet(node, 'specs.raw.spec.timewindow.windowtype')
-  const timezone = safeGet(node, 'specs.raw.spec.timewindow.location', 'NA')
-  const timeWindowDays = safeGet(node, 'specs.raw.spec.timewindow.daysofweek')
-  const timeWindowHours = safeGet(node, 'specs.raw.spec.timewindow.hours', []) as any[]
-  const isCurrentlyBlocked = safeGet(node, 'specs.isBlocked')
-
-  let windowStatusArray: WindowStatusArray = []
-
-  if (timeWindow) {
-    windowStatusArray = (safeGet(node, 'specs.raw.status.message', '') as string).split(',')
-
-    details.push({
-      type: 'label',
-      labelValue: t('Time Window'),
-    })
-    details.push({
-      labelValue: t('Time Window type'),
-      value: timeWindow,
-    })
-
-    if (timeWindowDays) {
-      details.push({
-        labelValue: t('Time Window days'),
-        value: JSON.stringify(timeWindowDays),
-      })
-    }
-
-    if (timeWindowHours) {
-      timeWindowHours.forEach((timeH: any) => {
-        details.push({
-          labelValue: t('Time Window hours'),
-          value: `${safeGet(timeH, 'start', 'NA')}-${safeGet(timeH, 'end', 'NA')}`,
-        })
-      })
-    }
-
-    details.push({
-      labelValue: t('Time zone'),
-      value: timezone,
-    })
-
-    details.push({
-      labelValue: t('Currently blocked'),
-      value: isCurrentlyBlocked ? t('Yes') : t('No'),
-    })
-  }
-
-  // Local placement information
-  const isLocalPlacementSubs = safeGet<boolean>(node, 'specs.raw.spec.placement.local')
-  if (isLocalPlacementSubs) {
-    details.push({
-      type: 'spacer',
-    })
-    details.push({
-      labelValue: t('Subscription deployed on local cluster'),
-      value: 'true',
-    })
-  }
-
-  details.push({
-    type: 'spacer',
-  })
-  details.push({
-    type: 'label',
-    labelValue: t('Cluster deploy status'),
-  })
-
-  let localSubscriptionFailed = false
-  let resourceMap = safeGet(node, 'specs.subscriptionModel', {})
-  const filteredResourceMap = filterSubscriptionObject(resourceMap, activeFilterCodes)
-
-  if (resourceStatuses.size > 0) {
-    resourceMap = filteredResourceMap
-  }
-
-  const subscriptionReportResults = safeGet(node, 'report.results', []) as Array<{ result?: string; source?: string }>
-  const onlineClusters = getOnlineClusters(node, hubClusterName)
-
-  // Process each subscription across clusters
-  Object.values(resourceMap).forEach((subscriptions: any) => {
-    subscriptions.forEach((subscription: SubscriptionItem) => {
-      const subsCluster = safeGet<string>(subscription, 'cluster', '')
-
-      if (!onlineClusters.includes(subsCluster)) {
-        // Cluster is offline
-        details.push({
-          labelValue: subsCluster,
-          value: t('Cluster is offline'),
-          status: warningStatus,
-        })
-      } else {
-        const isLocalFailedSubscription =
-          subscription._hubClusterResource && safeGet<string>(subscription, 'status', 'Fail').includes('Fail')
-        if (isLocalFailedSubscription) {
-          localSubscriptionFailed = true
-        }
-
-        const isLinkedLocalPlacementSubs =
-          isLocalPlacementSubs ||
-          (safeGet<string>(subscription, 'localPlacement', '') === 'true' && subsCluster === hubClusterName)
-
-        if (isLinkedLocalPlacementSubs || !subscription._hubClusterResource || isLocalFailedSubscription) {
-          const subscriptionPulse = (safeGet<string>(subscription, 'status', '') || '').includes('Fail')
-            ? failureStatus
-            : safeGet<string | null>(subscription, 'status', null) === null
-              ? warningStatus
-              : checkmarkStatus
-
-          // Error message for subscriptions without status
-          const emptyStatusErrorMsg = subscription._hubClusterResource
-            ? t(
-                'This subscription has no status. If the status does not change to {{0}} after waiting for initial creation, verify that the multicluster-operators-hub-subscription pod is running on hub',
-                { 0: 'Propagated' }
-              )
-            : t(
-                'This subscription has no status. If the status does not change to {{0}} after waiting for initial creation, verify that the application-manager pod is running on the remote cluster.',
-                { 0: 'Subscribed' }
-              )
-
-          const subscriptionStatus = safeGet<string>(subscription, 'status', emptyStatusErrorMsg)
-
-          details.push({
-            labelValue: subscription.cluster,
-            value: subscriptionStatus,
-            status: subscriptionPulse,
-          })
-
-          if (!isLocalPlacementSubs && isLinkedLocalPlacementSubs) {
-            details.push({
-              labelValue: t('Subscription deployed on local cluster'),
-              value: 'true',
-            })
-          }
-
-          setClusterWindowStatus(windowStatusArray, subscription, details, t)
-
-          // Check for failed packages in subscription status
-          const statuses = safeGet(node, 'specs.raw.status.statuses', {})
-          const clusterKey = subscription.cluster ?? ''
-          const clusterStatus = safeGet(statuses, clusterKey, {}) as Record<string, unknown>
-          const packageItems = safeGet(clusterStatus, 'packages', {}) as Record<string, any>
-          const { reason } = safeGet(node, 'specs.raw.status', {}) as Record<string, unknown>
-          const failedPackage = Object.values(packageItems).find(
-            (item: any) => String(safeGet(item, 'phase', '')) === 'Failed'
-          )
-          const subscriptionStatusValue = safeGet<string>(subscription, 'status', '')
-          const failedSubscriptionStatus = (subscriptionStatusValue || '').includes('Fail')
-
-          if (failedSubscriptionStatus) {
-            details.push({
-              labelValue: t('Error'),
-              value: reason || t('Some resources failed to deploy. Use View resource YAML link to view the details.'),
-              status: failureStatus,
-            })
-          }
-
-          if (failedPackage && !failedSubscriptionStatus) {
-            details.push({
-              labelValue: t('Warning'),
-              value: t('Some resources failed to deploy. Use View resource YAML link to view the details.'),
-              status: warningStatus,
-            })
-          }
-
-          // Check subscription report results
-          const clusterResult = subscriptionReportResults.find(
-            (res: { source?: string; result?: string }) => res.source === subsCluster
-          )
-          if (clusterResult && clusterResult.result === 'failed') {
-            details.push({
-              labelValue: t('Error'),
-              value: t('Some resources failed to deploy. Use View status YAML link to view the details.'),
-              status: failureStatus,
-            })
-
-            const subscriptionStatusLink = createEditLink(
-              node,
-              hubClusterName,
-              'SubscriptionStatus',
-              subsCluster,
-              'apps.open-cluster-management.io/v1alpha1'
-            )
-            details.push({
-              type: 'link',
-              value: {
-                label: t('View status YAML'),
-                data: {
-                  action: 'show_resource_yaml',
-                  cluster: subsCluster,
-                  editLink: subscriptionStatusLink,
-                },
-              },
-            })
-          }
-        }
-      }
-
-      details.push({
-        type: 'spacer',
-      })
-    })
-  })
-
-  // Show missing remote placement error if applicable
-  if (
-    Object.keys(resourceMap).length === 0 &&
-    !localSubscriptionFailed &&
-    !isLocalPlacementSubs &&
-    resourceStatuses.size === 0
-  ) {
-    details.push({
-      labelValue: t('Remote subscriptions'),
-      value: t(
-        'This subscription was not added to a managed cluster. If this status does not change after waiting for initial creation, ensure the Placement resource is valid and exists in the {{0}} namespace and that the application-manager pod runs on the managed clusters.',
-        { 0: node.namespace }
-      ),
-      status: failureStatus,
-    })
-
-    if (isSearchAvailable()) {
-      const placementSearchLink = `/multicloud/search?filters={"textsearch":"kind%3APlacement%20namespace%3A${node.namespace}%20cluster%3A${hubClusterName}"}`
-      details.push({
-        type: 'link',
-        value: {
-          label: t('View all placements in {{0}} namespace', { 0: node.namespace }),
-          id: `${node.id}-subscrSearch`,
-          data: {
-            action: 'open_link',
-            targetLink: placementSearchLink,
-          },
-        },
-      })
-    }
-  }
-
-  details.push({
-    type: 'spacer',
-  })
-
-  return details
 } ///////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////  SET STATUS IN DETAILS TAB ///////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////////
@@ -698,8 +413,7 @@ export const setSubscriptionDeployStatus = (
 //////////////////// APPLICATION /////////////////////////
 ///////////////////////////////////////////////////////////
 /**
- * Sets deployment status details for application nodes in the details panel.
- * Handles both regular applications and Argo CD applications.
+ * Sets deployment status details for Argo CD applications and ApplicationSets.
  *
  * @param node - The application node
  * @param details - Array to add detail items to
@@ -724,49 +438,6 @@ export const setApplicationDeployStatus = (
     setAppSetDeployStatus(node, details, t, hubClusterName)
   } else if (apiVersion && apiVersion.indexOf('argoproj.io') > -1) {
     setArgoApplicationDeployStatus(node, details, t)
-  } else {
-    // Regular ACM application - check for subscription selector
-    addPropertyToList(
-      details,
-      getNodePropery(
-        node,
-        ['specs', 'raw', 'spec', 'selector'],
-        t('Subscription Selector'),
-        t('This application has no subscription match selector (spec.selector.matchExpressions)'),
-        ''
-      )
-    )
-
-    details.push({
-      type: 'spacer',
-    })
-
-    // Show error if no channel (no linked subscription)
-    if (!isDeployableResource(node) && !safeGet<any>(node, 'specs.channels')) {
-      const appNS = safeGet<string>(node, 'namespace', 'NA')
-
-      details.push({
-        labelValue: t('Error'),
-        value: t(
-          'This application has no matched subscription. Make sure the subscription match selector spec.selector.matchExpressions exists and matches a Subscription resource created in the {{0}} namespace.',
-          { 0: appNS }
-        ),
-        status: failureStatus,
-      })
-
-      const subscrSearchLink = `/multicloud/search?filters={"textsearch":"kind%3ASubscription%20namespace%3A${appNS}%20cluster%3A${hubClusterName}"}`
-      details.push({
-        type: 'link',
-        value: {
-          label: t('View all subscriptions in {{0}} namespace', { 0: appNS }),
-          id: `${node.id}-subscrSearch`,
-          data: {
-            action: 'open_link',
-            targetLink: subscrSearchLink,
-          },
-        },
-      })
-    }
   }
 
   return details
@@ -984,7 +655,9 @@ export const setArgoApplicationDeployStatus = (
       argoAppList: sortedRelatedArgoApps as ArgoApp[],
     },
   })
-} /**
+}
+
+/**
  * Sets deployment status details for ApplicationSet nodes.
  *
  * @param node - The ApplicationSet node
@@ -1099,7 +772,9 @@ export const setAppSetDeployStatus = (
       type: 'spacer',
     })
   })
-} /**
+}
+
+/**
  * Gets the appropriate status type for an Argo application health status.
  *
  * @param healthStatus - The Argo health status
@@ -1117,30 +792,9 @@ export const getStatusForArgoApp = (healthStatus: ArgoHealthStatus): StatusType 
     return failureStatus
   }
   return warningStatus
-} /**
- * Sets cluster window status information for subscription time windows.
- *
- * @param windowStatusArray - Array of window status strings
- * @param subscription - The subscription item
- * @param details - Array to add detail items to
- * @param t - Translation function
- */
+}
 
-export const setClusterWindowStatus = (
-  windowStatusArray: WindowStatusArray,
-  subscription: SubscriptionItem,
-  details: DetailItem[],
-  t: TFunction
-): void => {
-  windowStatusArray.forEach((wstatus: string) => {
-    if (wstatus.trimStart().startsWith(`${subscription.cluster}:`)) {
-      details.push({
-        labelValue: t('Current window status is'),
-        value: wstatus.split(':')[1],
-      })
-    }
-  })
-} /**
+/**
  * Gets localized state names for resource deployment status.
  *
  * @param t - Translation function

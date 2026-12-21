@@ -22,148 +22,37 @@ function getByTextMultiElement(
 
 describe('ResourceLabels', () => {
   const appRepos: any[] = [
-    {
-      gitBranch: 'main',
-      gitPath: 'sadaf',
-      pathName: 'https://13.com',
-      type: 'git',
-    },
-    {
-      package: 'testchart',
-      packageFilterVersion: '0.1.0',
-      pathName: 'https://14.com',
-      type: 'helmrepo',
-    },
-    {
-      bucketPath: '/test',
-      pathName: 'https://15.com',
-      type: 'objectbucket',
-    },
+    { gitPath: 'helloworld', pathName: 'https://git.example/repo', targetRevision: 'main', type: 'git' },
+    { chart: 'redis', pathName: 'https://helm.example/repo', targetRevision: '1.0.0', type: 'helmrepo' },
   ]
 
-  const argoGitRepo: any[] = [
-    {
-      targetRevision: 'sd',
-      gitPath: 'helloworld',
-      pathName: 'https://test.com',
-      type: 'git',
-    },
-  ]
-
-  const argoHelmRepo: any[] = [
-    {
-      chart: 'sd',
-      pathName: 'https://test.com',
-      targetRevision: 'dsf',
-      type: 'helmrepo',
-    },
-  ]
-
-  const multiAppRepos: any[] = [
-    {
-      gitBranch: 'branch1',
-      gitPath: 'foo',
-      pathName: 'https://16.com',
-      type: 'git',
-    },
-    {
-      gitBranch: 'branch2',
-      gitPath: 'bar',
-      pathName: 'https://165.com',
-      type: 'git',
-    },
-    {
-      package: 'abcde',
-      packageFilterVersion: '0.2.0',
-      pathName: 'https://17.com',
-      type: 'helmrepo',
-    },
-    {
-      package: 'chrome',
-      packageFilterVersion: '0.3.0',
-      pathName: 'https://175.com',
-      type: 'helmrepo',
-    },
-    {
-      bucketPath: '/test',
-      pathName: 'https://18.com',
-      type: 'objectbucket',
-    },
-    {
-      bucketPath: '/data',
-      pathName: 'https://185.com',
-      type: 'objectbucket',
-    },
-  ]
-
-  it('should render ACM app', async () => {
-    const { getByText } = render(
-      <ResourceLabels appRepos={appRepos!} showSubscriptionAttributes={true} isArgoApp={false} translation={t} />
-    )
+  it('renders Git and Helm source attributes for supported applications', async () => {
+    const { getByText } = render(<ResourceLabels appRepos={appRepos} translation={t} />)
 
     expect(getByText('Git')).toBeTruthy()
     expect(getByText('Helm')).toBeTruthy()
-    expect(getByText('Object storage')).toBeTruthy()
     await clickElement(screen.getByText('Git'))
-    await waitFor(() => expect(screen.getByText('https://13.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Branch:', 'main', getByText)).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Path:', 'sadaf', getByText)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('https://git.example/repo')).toBeTruthy())
+    expect(getByTextMultiElement('Path:', 'helloworld', getByText)).toBeTruthy()
+    expect(getByTextMultiElement('Revision:', 'main', getByText)).toBeTruthy()
     await clickElement(screen.getByText('Helm'))
-    await waitFor(() => expect(screen.getByText('https://14.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Chart name:', 'testchart', getByText)).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Package version:', '0.1.0', getByText)).toBeTruthy())
-    await clickElement(screen.getByText('Object storage'))
-    await waitFor(() => expect(screen.getByText('https://15.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Subfolder:', '/test', getByText)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('https://helm.example/repo')).toBeTruthy())
+    expect(getByTextMultiElement('Chart name:', 'redis', getByText)).toBeTruthy()
+    expect(getByTextMultiElement('Revision:', '1.0.0', getByText)).toBeTruthy()
   })
 
-  it('should render Argo app Git', async () => {
+  it('groups multiple source repositories by type', () => {
     const { getByText } = render(
-      <ResourceLabels appRepos={argoGitRepo!} showSubscriptionAttributes={true} isArgoApp={true} translation={t} />
+      <ResourceLabels
+        appRepos={[
+          ...appRepos,
+          { gitPath: 'backend', pathName: 'https://git.example/backend', targetRevision: 'main', type: 'git' },
+        ]}
+        translation={t}
+      />
     )
-    expect(getByText('Git')).toBeTruthy()
-    await clickElement(screen.getByText('Git'))
-    await waitFor(() => expect(screen.getByText('https://test.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Path:', 'helloworld', getByText)).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Revision:', 'sd', getByText)).toBeTruthy())
-  })
 
-  it('should render Argo app Helm', async () => {
-    const { getByText } = render(
-      <ResourceLabels appRepos={argoHelmRepo!} showSubscriptionAttributes={true} isArgoApp={true} translation={t} />
-    )
-    expect(getByText('Helm')).toBeTruthy()
-    await clickElement(screen.getByText('Helm'))
-    await waitFor(() => expect(screen.getByText('https://test.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Chart name:', 'sd', getByText)).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Revision:', 'dsf', getByText)).toBeTruthy())
-  })
-
-  it('should render multi ACM app repos', async () => {
-    const { getByText } = render(
-      <ResourceLabels appRepos={multiAppRepos!} showSubscriptionAttributes={true} isArgoApp={false} translation={t} />
-    )
     expect(getByText('Git (2)')).toBeTruthy()
-    expect(getByText('Helm (2)')).toBeTruthy()
-    expect(getByText('Object storage (2)')).toBeTruthy()
-    await clickElement(screen.getByText('Git (2)'))
-    await waitFor(() => expect(screen.getByText('https://16.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Branch:', 'branch1', getByText)).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Path:', 'foo', getByText)).toBeTruthy())
-    await waitFor(() => expect(screen.getByText('https://165.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Branch:', 'branch2', getByText)).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Path:', 'bar', getByText)).toBeTruthy())
-    await clickElement(screen.getByText('Helm (2)'))
-    await waitFor(() => expect(screen.getByText('https://17.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Chart name:', 'abcde', getByText)).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Package version:', '0.2.0', getByText)).toBeTruthy())
-    await waitFor(() => expect(screen.getByText('https://175.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Chart name:', 'chrome', getByText)).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Package version:', '0.3.0', getByText)).toBeTruthy())
-    await clickElement(screen.getByText('Object storage (2)'))
-    await waitFor(() => expect(screen.getByText('https://18.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Subfolder:', '/test', getByText)).toBeTruthy())
-    await waitFor(() => expect(screen.getByText('https://185.com')).toBeTruthy())
-    await waitFor(() => expect(getByTextMultiElement('Subfolder:', '/data', getByText)).toBeTruthy())
+    expect(getByText('Helm')).toBeTruthy()
   })
 })

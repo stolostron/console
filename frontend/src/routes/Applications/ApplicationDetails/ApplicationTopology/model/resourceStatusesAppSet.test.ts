@@ -323,7 +323,6 @@ describe('getAppSetResourceStatuses', () => {
 })
 
 interface TestAppSetApplicationData extends AppSetApplicationData {
-  subscription: null
   argoAppsLabelNames?: string[]
 }
 interface MockSearchResponse {
@@ -339,7 +338,6 @@ interface MockSearchResponse {
 }
 
 const appData: TestAppSetApplicationData = {
-  subscription: null,
   relatedKinds: ['ApplicationSet', 'PlacementDecision', 'Cluster', 'ConsoleLink'],
   targetNamespaces: ['cluster-configs-rhacm'],
   argoAppsLabelNames: [

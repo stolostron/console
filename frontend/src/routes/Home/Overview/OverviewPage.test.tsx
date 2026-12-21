@@ -6,7 +6,6 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
 import {
-  applicationsState,
   clusterManagementAddonsState,
   helmReleaseState,
   managedClusterAddonsState,
@@ -29,7 +28,6 @@ import {
 import { waitForNocks, clickElement } from '~/lib/test-util'
 import { ManagedClusterInfo, PolicyReportApiVersion, PolicyReportKind, UserPreference } from '../../../resources'
 import {
-  mockApplications,
   mockSearchQueryArgoApps,
   mockSearchQueryArgoAppsCount,
   mockSearchQueryOCPApplications,
@@ -185,7 +183,6 @@ it('should render overview page with expected data', async () => {
   const { getAllByText, getByText } = render(
     <StateProvider
       initializeStore={(store) => {
-        store.set(applicationsState, mockApplications)
         store.set(managedClustersState, managedClusters)
         store.set(managedClusterInfosState, [
           ...managedClusterInfos,
@@ -280,7 +277,6 @@ it('should toggle card sections correctly', async () => {
   const { container } = render(
     <StateProvider
       initializeStore={(store) => {
-        store.set(applicationsState, mockApplications)
         store.set(managedClustersState, managedClusters)
         store.set(managedClusterInfosState, [
           ...managedClusterInfos,
@@ -403,7 +399,6 @@ it('should show AngleUpIcon when section is expanded and AngleDownIcon when coll
   const { container } = render(
     <StateProvider
       initializeStore={(store) => {
-        store.set(applicationsState, mockApplications)
         store.set(managedClustersState, managedClusters)
         store.set(managedClusterInfosState, [
           ...managedClusterInfos,

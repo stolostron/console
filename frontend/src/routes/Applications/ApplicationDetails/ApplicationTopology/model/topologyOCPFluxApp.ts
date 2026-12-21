@@ -128,7 +128,7 @@ export function generateTopology(
   })
 
   // Add cluster nodes and establish parent-child relationships
-  const clusterId: string = addClusters(appId, undefined, '', clusterNames, clusters, links, nodes, undefined)
+  const clusterId: string = addClusters(appId, '', clusterNames, clusters, links, nodes, undefined)
 
   // Filter out excluded resource types (Pods, ReplicaSets, etc.)
   const filteredResources: ResourceItem[] = resources.filter((obj: ResourceItem) => {

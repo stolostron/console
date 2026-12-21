@@ -145,14 +145,6 @@ export const typeToIconMap: TypeToIcon = Object.freeze({
     shape: 'storageclass',
     className: 'default',
   },
-  subscription: {
-    shape: 'subscription',
-    className: 'design',
-  },
-  subscriptionblocked: {
-    shape: 'subscriptionblocked',
-    className: 'design',
-  },
   virtualmachine: {
     shape: 'virtualmachine',
     className: 'virtualmachine',

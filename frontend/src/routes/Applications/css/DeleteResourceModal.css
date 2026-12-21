@@ -85,21 +85,6 @@
 .shared-resource-content div:first-of-type {
   margin-right: 5px;
 }
-.sub-child-resource-content {
-  display: flex;
-  line-height: 21px;
-}
-.sub-child-resource-content svg {
-  fill: #e6ae3c;
-  width: 18px;
-  height: 18px;
-}
-.sub-child-resource-content p {
-  font-size: 14px;
-}
-.sub-child-resource-content div:first-of-type {
-  margin-right: 5px;
-}
 .sibling-resource-content {
   line-height: 21px;
   font-size: 14px;
