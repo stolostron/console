@@ -211,8 +211,9 @@ func (e *Engine) argoAppDestinationClusters(resources []map[string]any, modelTyp
 		destName := strVal(dest["name"])
 		destServer := strVal(dest["server"])
 		clusterHint := nestedString(resource, "status", "cluster")
-		if modelType == agentPushModel {
-			clusterHint = argoAgentName(destServer)
+		if agent := e.destinationAgentName(metaNamespace(resource), destServer); agent != "" && (modelType == agentPushModel || clusterHint == "") {
+			set[agent] = struct{}{}
+			continue
 		}
 		isRemote := clusterHint != ""
 		if (destName == "in-cluster" || destName == localName || isLocalClusterURL(destServer, local)) && !isRemote {
@@ -228,15 +229,76 @@ func (e *Engine) argoAppDestinationClusters(resources []map[string]any, modelTyp
 	return setKeys(set)
 }
 
-func argoAgentName(destServer string) string {
-	if !strings.Contains(destServer, argoAgentPrincipalResourceProxyURL) {
-		return ""
-	}
+func (e *Engine) destinationAgentName(namespace, destServer string) string {
 	serverURL, err := url.Parse(destServer)
-	if err != nil {
+	if err != nil || serverURL.Scheme != "https" || serverURL.Hostname() == "" {
 		return ""
 	}
-	return serverURL.Query().Get("agentName")
+	name := serverURL.Query().Get("agentName")
+	if serverURL.Scheme+"://"+serverURL.Hostname() == argoAgentPrincipalResourceProxyURL || e.pushModels[appSetMapKey(namespace, name)] == agentPushModel {
+		return name
+	}
+	return ""
+}
+
+// Index registered destinations, not the ApplicationSet generator's placement: the
+// wizard can create a different placement selecting a subset of the same clusters.
+func (e *Engine) registeredPushModels(clusters []Cluster) map[string]string {
+	const placementAPI = "cluster.open-cluster-management.io/v1beta1"
+	targets := map[string][]string{}
+	for _, decision := range e.listKind(placementAPI, "PlacementDecision") {
+		placement := strVal(metaLabels(decision)["cluster.open-cluster-management.io/placement"])
+		key := appSetMapKey(metaNamespace(decision), placement)
+		for _, item := range nestedSlice(decision, "status", "decisions") {
+			d, _ := item.(map[string]any)
+			if name := strVal(d["clusterName"]); name != "" {
+				targets[key] = append(targets[key], name)
+			}
+		}
+	}
+	servers := map[string]string{}
+	for _, c := range clusters {
+		servers[c.Name] = c.KubeAPIServer
+	}
+	proxy := e.clusterProxyService()
+	models := map[string]string{}
+	for _, registration := range e.listKind("apps.open-cluster-management.io/v1beta1", "GitOpsCluster") {
+		ns := nestedString(registration, "spec", "argoServer", "argoNamespace")
+		if ns == "" {
+			ns = metaNamespace(registration)
+		}
+		ref := nestedMap(registration, "spec", "placementRef")
+		if strVal(ref["kind"]) != "Placement" || strVal(ref["name"]) == "" {
+			continue
+		}
+		addon := nestedMap(registration, "spec", "gitopsAddon")
+		agent := nestedMap(addon, "argoCDAgent")
+		model := manifestPushModel
+		if addon["enabled"] == true && agent["enabled"] == true {
+			model = agentPushModel
+			if mode := strVal(agent["mode"]); mode != "" && mode != "managed" {
+				model = unknownModel // Autonomous mode does not identify a hub-authored push ApplicationSet.
+			}
+		}
+		for _, name := range targets[appSetMapKey(metaNamespace(registration), strVal(ref["name"]))] {
+			destinations := []string{name}
+			if model == manifestPushModel {
+				destinations = append(destinations, servers[name], clusterProxyURL(proxy, name))
+			}
+			for _, destination := range destinations {
+				if destination == "" {
+					continue
+				}
+				key := appSetMapKey(ns, destination)
+				if existing, ok := models[key]; ok && existing != model {
+					models[key] = unknownModel
+				} else {
+					models[key] = model
+				}
+			}
+		}
+	}
+	return models
 }
 
 // isLocalClusterURL returns true if raw matches the hub's kube-apiserver URL

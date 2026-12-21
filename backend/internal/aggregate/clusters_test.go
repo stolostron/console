@@ -213,6 +213,7 @@ func TestApplicationClustersPaths(t *testing.T) {
 		"spec": map[string]any{
 			"template": map[string]any{
 				"metadata": map[string]any{
+					"labels": map[string]any{"apps.open-cluster-management.io/pull-to-ocm-managed-cluster": "true"},
 					"annotations": map[string]any{
 						"apps.open-cluster-management.io/ocm-managed-cluster": "true",
 					},
@@ -246,7 +247,92 @@ func TestApplicationClustersPaths(t *testing.T) {
 	}
 }
 
-func TestIsAgentPushModelApplication(t *testing.T) {
+func TestAppSetModelsByRegisteredDestination(t *testing.T) {
+	const gitopsAPI = "apps.open-cluster-management.io/v1beta1"
+	const placementAPI = "cluster.open-cluster-management.io/v1beta1"
+	registration := func(ns, argoNS, placement, mode string) unstructured.Unstructured {
+		return uObj(gitopsAPI, "GitOpsCluster", placement, ns, map[string]any{"spec": map[string]any{
+			"argoServer":   map[string]any{"argoNamespace": argoNS},
+			"placementRef": map[string]any{"kind": "Placement", "name": placement},
+			"gitopsAddon":  map[string]any{"enabled": true, "argoCDAgent": map[string]any{"enabled": mode != "", "mode": mode}},
+		}})
+	}
+	decision := func(ns, placement, cluster string) unstructured.Unstructured {
+		d := uObj(placementAPI, "PlacementDecision", placement+"-1", ns, map[string]any{
+			"status": map[string]any{"decisions": []any{map[string]any{"clusterName": cluster}}},
+		})
+		metaMap(d.Object)["labels"] = map[string]any{"cluster.open-cluster-management.io/placement": placement}
+		return d
+	}
+	e := NewEngine(MapLister{
+		gitopsAPI + "|GitOpsCluster":        {registration("fleet", "argo", "classic", ""), registration("fleet", "argo", "agents", "managed"), registration("other", "other", "classic", "managed")},
+		placementAPI + "|PlacementDecision": {decision("fleet", "classic", "west"), decision("fleet", "agents", "east"), decision("other", "classic", "west"), decision("fleet", "classic", "both"), decision("fleet", "agents", "both")},
+	}, nil, nil)
+	e.pushModels = e.registeredPushModels([]Cluster{{Name: "west", KubeAPIServer: "https://west.example.com"}})
+	set := uObj("argoproj.io/v1alpha1", "ApplicationSet", "set", "argo", nil).Object
+	for _, tc := range []struct {
+		name         string
+		destinations []map[string]any
+		want         string
+	}{
+		{"manifest push by server", []map[string]any{{"server": "https://west.example.com"}}, manifestPushModel},
+		{"manifest push by name", []map[string]any{{"name": "west"}}, manifestPushModel},
+		{"agent push by name", []map[string]any{{"name": "east"}}, agentPushModel},
+		{"configured proxy origin", []map[string]any{{"server": "https://proxy.example.com?agentName=east"}}, agentPushModel},
+		{"conflicting registrations", []map[string]any{{"name": "both"}}, unknownModel},
+		{"mixed models", []map[string]any{{"name": "east"}, {"name": "west"}}, unknownModel},
+		{"unregistered destination", []map[string]any{{"name": "missing"}}, manifestPushModel},
+		{"unregistered proxy URL", []map[string]any{{"server": "https://cluster-proxy-addon-user.multicluster-engine.svc.cluster.local:9092/weekly"}}, manifestPushModel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var children []map[string]any
+			for _, dest := range tc.destinations {
+				children = append(children, map[string]any{"spec": map[string]any{"destination": dest}})
+			}
+			e.appSetAppsMap = map[string][]map[string]any{"argo/set": children}
+			if got := e.getAppSetModelType(set); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAppSetPullEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, label, target string
+		agent, child        bool
+		want                string
+	}{
+		{"empty", "", "", false, false, manifestPushModel},
+		{"annotation only", "", "west", false, true, manifestPushModel},
+		{"false label", "false", "west", false, true, manifestPushModel},
+		{"label only", "true", "", false, true, manifestPushModel},
+		{"rendered application", "1", "west", false, true, manifestPullModel},
+		{"template before generation", "TRUE", "{{name}}", false, false, manifestPullModel},
+		{"explicit agent pull", "", "", true, true, agentPullModel},
+		{"conflicting markers", "true", "west", true, true, unknownModel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := NewEngine(nil, nil, nil)
+			app := map[string]any{"metadata": map[string]any{"labels": map[string]any{"apps.open-cluster-management.io/pull-to-ocm-managed-cluster": tc.label}, "annotations": map[string]any{"apps.open-cluster-management.io/ocm-managed-cluster": tc.target}}}
+			set := uObj("argoproj.io/v1alpha1", "ApplicationSet", "set", "argo", nil).Object
+			if tc.agent {
+				metaMap(set)["annotations"] = map[string]any{"apps.open-cluster-management.io/gitops-model": "agent"}
+			}
+			if tc.child {
+				e.appSetAppsMap = map[string][]map[string]any{"argo/set": {app}}
+			} else {
+				set["spec"] = map[string]any{"template": app}
+			}
+			if got := e.getAppSetModelType(set); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDestinationAgentName(t *testing.T) {
+	e := NewEngine(nil, nil, nil)
 	cases := []struct {
 		name   string
 		server string
@@ -260,11 +346,8 @@ func TestIsAgentPushModelApplication(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			app := map[string]any{
-				"spec": map[string]any{"destination": map[string]any{"server": tc.server}},
-			}
-			if got := isAgentPushModelApplication(app); got != tc.want {
-				t.Fatalf("isAgentPushModelApplication() = %v, want %v", got, tc.want)
+			if got := e.destinationAgentName("argocd", tc.server) != ""; got != tc.want {
+				t.Fatalf("destinationAgentName(%q) nonempty = %v, want %v", tc.server, got, tc.want)
 			}
 		})
 	}

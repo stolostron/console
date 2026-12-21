@@ -306,8 +306,8 @@ func TestAddUIDataApplicationSet(t *testing.T) {
 	if out[0].UIData == nil || len(out[0].UIData.AppSetApps) != 1 {
 		t.Fatalf("%+v", out[0].UIData)
 	}
-	if out[0].UIData.AppSetModelType != agentPullModel {
-		t.Fatalf("AppSetModelType = %q, want %q", out[0].UIData.AppSetModelType, agentPullModel)
+	if out[0].UIData.AppSetModelType != manifestPushModel {
+		t.Fatalf("AppSetModelType = %q, want %q", out[0].UIData.AppSetModelType, manifestPushModel)
 	}
 	if out[0].UIData.ClusterList == nil || len(out[0].UIData.ClusterList) != 0 {
 		t.Fatal("nil clusters normalized")
