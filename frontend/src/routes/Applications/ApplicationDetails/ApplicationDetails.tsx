@@ -447,7 +447,7 @@ export default function ApplicationDetailsPage() {
       {applicationNotFound && waitForApplication ? (
         <AcmLoadingPage />
       ) : applicationNotFound ? (
-        <Alert isInline variant="danger" title={t('Application not found!')} />
+        <Alert isInline variant="danger" title={t('Application not found!')} component="h2" />
       ) : (
         <Fragment>
           {searchError(searchCompleteResults.error, t)}
