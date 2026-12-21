@@ -157,7 +157,7 @@
     "@types/set-value": "^4.0.3",
     "@types/string-similarity": "4.0.2",
     "@types/validator": "13.15.11",
-    "@typescript/native": "npm:typescript@^7.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "babel-jest": "^30.5.2",
     "buffer": "6.0.3",
     "bundle-loader": "^0.5.6",
