@@ -3440,6 +3440,7 @@
   "Storage mapping": "Storage mapping",
   "Storage Optimized": "Storage Optimized",
   "storage.mapping.info": "Storage class mappings define how infrastructure cluster storage is exposed in the guest cluster through the KubeVirt CSI driver. Manual configuration allows explicit mapping of infrastructure StorageClasses to guest StorageClasses. Not all infrastructure clusters StorageClass capabilities might be available in the corresponding guest cluster StorageClass. The mappings are immutable after creation.",
+  "Subfolder": "Subfolder",
   "Subject": "Subject",
   "Subject kind": "Subject kind",
   "Subject name": "Subject name",
