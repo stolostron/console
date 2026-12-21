@@ -143,8 +143,7 @@ func TestTransformForStripsAddonFields(t *testing.T) {
 	if v, _, _ := unstructured.NestedString(u.Object, "status", "addOnMeta", "displayName"); v != "Work Manager" {
 		t.Error("addOnMeta.displayName must be kept")
 	}
-	if v, _, _ := unstructured.NestedString(u.Object, "spec", "installNamespace");
-	    v != "open-cluster-management-agent-addon" {
+	if v, _, _ := unstructured.NestedString(u.Object, "spec", "installNamespace"); v != "open-cluster-management-agent-addon" {
 		t.Error("spec.installNamespace must be kept")
 	}
 	if u.GetName() != "work-manager" || u.GetNamespace() != "cluster1" {
@@ -344,7 +343,7 @@ func TestTransformForStripsApplicationSetFields(t *testing.T) {
 			"name":              "my-appset",
 			"namespace":         "openshift-gitops",
 			"uid":               "uid-1",
-			"creationTimestamp":  "2024-01-01T00:00:00Z",
+			"creationTimestamp": "2024-01-01T00:00:00Z",
 		},
 		"spec": map[string]any{
 			"generators": []any{
@@ -477,8 +476,8 @@ func TestTransformForStripsArgoApplicationFields(t *testing.T) {
 			},
 			"history": []any{
 				map[string]any{
-					"id":        float64(1),
-					"revision":  "abc123",
+					"id":         float64(1),
+					"revision":   "abc123",
 					"deployedAt": "2024-01-01T00:00:00Z",
 				},
 			},
@@ -587,9 +586,9 @@ func TestTransformForIsIdempotentAndInPlace(t *testing.T) {
 			},
 		},
 		"spec": map[string]any{
-			"hubAcceptsClient":           true,
+			"hubAcceptsClient":            true,
 			"managedClusterClientConfigs": []any{map[string]any{"url": "https://example.com"}},
-			"leaseDurationSeconds":       int64(60),
+			"leaseDurationSeconds":        int64(60),
 		},
 		"status": map[string]any{
 			"allocatable": map[string]any{"cpu": "8"},
