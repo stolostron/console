@@ -8,14 +8,12 @@ import {
   setPlacementDeployStatus,
   setPodDeployStatus,
   setResourceDeployStatus,
-  setSubscriptionDeployStatus,
 } from './NodeDetailsProviderStatuses'
 
 // Mock the dependencies (NodeDetailsProvider imports status helpers from NodeDetailsProviderStatuses)
 jest.mock('./NodeDetailsProviderStatuses', () => ({
   setResourceDeployStatus: jest.fn(),
   setPodDeployStatus: jest.fn(),
-  setSubscriptionDeployStatus: jest.fn(),
   setApplicationDeployStatus: jest.fn(),
   setPlacementDeployStatus: jest.fn(),
   setClusterStatus: jest.fn(),
@@ -83,32 +81,6 @@ describe('NodeDetailsProvider', () => {
         labelValue: 'Select a cluster to view details',
       })
       expect(result[2]).toEqual({ type: 'spacer' })
-    })
-
-    it('should handle package type nodes', () => {
-      const packageNode = {
-        type: 'package',
-        labels: [],
-        specs: {
-          raw: {
-            metadata: {
-              name: 'test-package',
-            },
-          },
-        },
-      }
-
-      const result = nodeDetailsProvider(packageNode, mockActiveFilters, t, mockHubClusterName)
-
-      expect(result.length).toBeGreaterThan(3)
-      expect(result[0]).toEqual({ type: 'spacer' })
-      expect(result[1]).toEqual({ type: 'spacer' })
-      // Package nodes add details after the spacers
-      expect(result[2]).toEqual({
-        type: 'label',
-        labelValue: 'resource.name',
-        value: 'test-package',
-      })
     })
 
     it('should call setClusterStatus for cluster type nodes', () => {
@@ -347,7 +319,6 @@ describe('NodeDetailsProvider', () => {
       nodeDetailsProvider(deploymentNode, mockActiveFilters, t, mockHubClusterName)
 
       expect(setApplicationDeployStatus).toHaveBeenCalled()
-      expect(setSubscriptionDeployStatus).toHaveBeenCalled()
       expect(setPlacementDeployStatus).toHaveBeenCalled()
       expect(setResourceDeployStatus).toHaveBeenCalled()
       expect(setPodDeployStatus).toHaveBeenCalled()
@@ -643,20 +614,6 @@ describe('NodeDetailsProvider', () => {
       ).toBe(false)
     })
 
-    it('should use empty package name when metadata.name is missing', () => {
-      const packageNode = {
-        type: 'package',
-        labels: [],
-        specs: { raw: { metadata: {} } },
-      }
-      const result = nodeDetailsProvider(packageNode, mockActiveFilters, t, mockHubClusterName)
-      expect(result).toContainEqual({
-        type: 'label',
-        labelValue: 'resource.name',
-        value: '',
-      })
-    })
-
     it('should default layout to empty object and fall back Type to node type', () => {
       const deploymentNode = {
         type: 'deployment',
@@ -691,45 +648,6 @@ describe('NodeDetailsProvider', () => {
       }
       const result = nodeDetailsProvider(deploymentNode, mockActiveFilters, t, mockHubClusterName)
       expect(detail(result, 'Namespace', 'ns-a,ns-b')).toBe(true)
-    })
-
-    it('should fall back to github-branch and github-path annotation keys', () => {
-      const subscriptionNode = {
-        type: 'subscription',
-        name: 's1',
-        clusterName: 'c1',
-        layout: { type: 'subscription' },
-        labels: [],
-        specs: {
-          isDesign: true,
-          raw: {
-            apiVersion: 'apps.open-cluster-management.io/v1',
-            metadata: {
-              name: 's1',
-              annotations: {
-                'apps.open-cluster-management.io/github-branch': 'legacy-branch',
-                'apps.open-cluster-management.io/github-path': 'legacy-path',
-              },
-            },
-          },
-          subscriptionModel: {},
-        },
-      }
-      const result = nodeDetailsProvider(subscriptionNode, mockActiveFilters, t, mockHubClusterName)
-      expect(
-        result.some(
-          (d) =>
-            (d as { labelValue?: string; value?: unknown }).labelValue === 'Git branch' &&
-            String((d as { value?: unknown }).value).includes('legacy-branch')
-        )
-      ).toBe(true)
-      expect(
-        result.some(
-          (d) =>
-            (d as { labelValue?: string; value?: unknown }).labelValue === 'Git path' &&
-            String((d as { value?: unknown }).value).includes('legacy-path')
-        )
-      ).toBe(true)
     })
 
     it('should resolve unknown apiVersion from apiversion alone when apigroup is absent', () => {
@@ -911,7 +829,6 @@ describe('NodeDetailsProvider', () => {
         'namespace',
         'node',
         'other',
-        'package',
         'placement',
         'placementDecision',
         'pod',
@@ -924,8 +841,6 @@ describe('NodeDetailsProvider', () => {
         'service',
         'statefulset',
         'storageclass',
-        'subscription',
-        'subscriptionblocked',
       ]
 
       expectedTypes.forEach((type) => {

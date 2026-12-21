@@ -9,8 +9,8 @@ import (
 // TestDefaultWatchSpecsCount checks DefaultWatchSpecs size and polled/cacheOnly/selector counts.
 func TestDefaultWatchSpecsCount(t *testing.T) {
 	specs := DefaultWatchSpecs()
-	if len(specs) != 66 {
-		t.Fatalf("got %d specs, want 66", len(specs))
+	if len(specs) != 64 {
+		t.Fatalf("got %d specs, want 64", len(specs))
 	}
 	var polled, cacheOnly, withSel int
 	for _, s := range specs {
@@ -98,8 +98,8 @@ func TestDefaultWatchSpecsShouldForwardCount(t *testing.T) {
 			skip++
 		}
 	}
-	if forward != 62 {
-		t.Fatalf("forward=%d want 62", forward)
+	if forward != 60 {
+		t.Fatalf("forward=%d want 60", forward)
 	}
 	if skip != 4 {
 		t.Fatalf("skip=%d want 4 (2 polled + 2 cacheOnly)", skip)

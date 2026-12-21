@@ -97,32 +97,6 @@ describe('acmResourceRouteHandler', () => {
   })
 
   describe('Application routing', () => {
-    it('routes app.k8s.io applications to overview page', () => {
-      const result = acmResourceRouteHandler({
-        cluster: 'test-cluster',
-        namespace: 'app-namespace',
-        name: 'my-app',
-        resource: { cluster: 'test-cluster', metadata: { namespace: 'app-namespace', name: 'my-app' } },
-        model: {
-          group: 'app.k8s.io',
-          kind: 'Application',
-          version: 'v1beta1',
-        },
-      })
-
-      expect(mockGeneratePath).toHaveBeenCalledWith(NavigationPath.applicationOverview, {
-        namespace: 'app-namespace',
-        name: 'my-app',
-      })
-      expect(mockQueryStringStringify).toHaveBeenCalledWith({
-        apiVersion: 'application.app.k8s.io',
-        cluster: 'test-cluster',
-      })
-      expect(result).toBe(
-        '/multicloud/applications/details/app-namespace/my-app/details?apiVersion=application.app.k8s.io&cluster=test-cluster'
-      )
-    })
-
     it('routes argoproj.io applications to overview page', () => {
       const result = acmResourceRouteHandler({
         cluster: 'argo-cluster',
@@ -159,9 +133,9 @@ describe('acmResourceRouteHandler', () => {
           metadata: { namespace: 'resource-namespace', name: 'my-app' },
         },
         model: {
-          group: 'app.k8s.io',
+          group: 'argoproj.io',
           kind: 'Application',
-          version: 'v1beta1',
+          version: 'v1alpha1',
         },
       })
 
@@ -170,7 +144,7 @@ describe('acmResourceRouteHandler', () => {
         name: 'my-app',
       })
       expect(result).toBe(
-        '/multicloud/applications/details/resource-namespace/my-app/details?apiVersion=application.app.k8s.io&cluster=test-cluster'
+        '/multicloud/applications/details/resource-namespace/my-app/details?apiVersion=application.argoproj.io&cluster=test-cluster'
       )
     })
 
@@ -181,9 +155,9 @@ describe('acmResourceRouteHandler', () => {
         name: 'my-app',
         resource: { cluster: 'test-cluster', metadata: { name: 'my-app' } },
         model: {
-          group: 'app.k8s.io',
+          group: 'argoproj.io',
           kind: 'Application',
-          version: 'v1beta1',
+          version: 'v1alpha1',
         },
       })
 
@@ -198,18 +172,18 @@ describe('acmResourceRouteHandler', () => {
         name: 'my-app',
         resource: { cluster: 'resource-cluster', metadata: { namespace: 'app-namespace', name: 'my-app' } },
         model: {
-          group: 'app.k8s.io',
+          group: 'argoproj.io',
           kind: 'Application',
-          version: 'v1beta1',
+          version: 'v1alpha1',
         },
       })
 
       expect(mockQueryStringStringify).toHaveBeenCalledWith({
-        apiVersion: 'application.app.k8s.io',
+        apiVersion: 'application.argoproj.io',
         cluster: 'resource-cluster',
       })
       expect(result).toBe(
-        '/multicloud/applications/details/app-namespace/my-app/details?apiVersion=application.app.k8s.io&cluster=resource-cluster'
+        '/multicloud/applications/details/app-namespace/my-app/details?apiVersion=application.argoproj.io&cluster=resource-cluster'
       )
     })
   })
@@ -353,9 +327,9 @@ describe('acmResourceRouteHandler', () => {
           metadata: { namespace: 'resource-namespace', name: 'resource-name' },
         },
         model: {
-          group: 'app.k8s.io',
+          group: 'argoproj.io',
           kind: 'Application',
-          version: 'v1beta1',
+          version: 'v1alpha1',
         },
       })
 
@@ -364,11 +338,11 @@ describe('acmResourceRouteHandler', () => {
         name: 'param-name',
       })
       expect(mockQueryStringStringify).toHaveBeenCalledWith({
-        apiVersion: 'application.app.k8s.io',
+        apiVersion: 'application.argoproj.io',
         cluster: 'param-cluster',
       })
       expect(result).toBe(
-        '/multicloud/applications/details/param-namespace/param-name/details?apiVersion=application.app.k8s.io&cluster=param-cluster'
+        '/multicloud/applications/details/param-namespace/param-name/details?apiVersion=application.argoproj.io&cluster=param-cluster'
       )
     })
 
@@ -382,9 +356,9 @@ describe('acmResourceRouteHandler', () => {
           metadata: { namespace: 'resource-namespace', name: 'resource-name' },
         },
         model: {
-          group: 'app.k8s.io',
+          group: 'argoproj.io',
           kind: 'Application',
-          version: 'v1beta1',
+          version: 'v1alpha1',
         },
       })
 
@@ -393,11 +367,11 @@ describe('acmResourceRouteHandler', () => {
         name: 'resource-name',
       })
       expect(mockQueryStringStringify).toHaveBeenCalledWith({
-        apiVersion: 'application.app.k8s.io',
+        apiVersion: 'application.argoproj.io',
         cluster: 'resource-cluster',
       })
       expect(result).toBe(
-        '/multicloud/applications/details/resource-namespace/resource-name/details?apiVersion=application.app.k8s.io&cluster=resource-cluster'
+        '/multicloud/applications/details/resource-namespace/resource-name/details?apiVersion=application.argoproj.io&cluster=resource-cluster'
       )
     })
   })

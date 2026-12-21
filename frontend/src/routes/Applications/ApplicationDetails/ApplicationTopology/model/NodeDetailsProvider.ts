@@ -3,7 +3,6 @@
 import { setPlacementDeployStatus } from './NodeDetailsProviderStatuses'
 import { setClusterStatus } from './NodeDetailsProviderStatuses'
 import { setApplicationDeployStatus } from './NodeDetailsProviderStatuses'
-import { setSubscriptionDeployStatus } from './NodeDetailsProviderStatuses'
 import { setPodDeployStatus } from './NodeDetailsProviderStatuses'
 import { setResourceDeployStatus } from './NodeDetailsProviderStatuses'
 import {
@@ -17,7 +16,6 @@ import { getLabels, getMatchLabels } from '../../../helpers/placement-labels'
 import { PlacementKind } from '../../../../../resources'
 import type { TFunction } from 'i18next'
 
-const resName = 'resource.name'
 const unknonwnApiVersion = 'unknown'
 
 export const nodeDetailsProvider = (
@@ -48,19 +46,6 @@ export const nodeDetailsProvider = (
     switch (type) {
       case 'cluster':
         setClusterStatus(node, details, t, hubClusterName)
-        break
-
-      case 'package':
-        addDetails(details, [
-          {
-            labelValue: resName,
-            value: node?.specs?.raw?.metadata?.name ?? '',
-          },
-          {
-            labelValue: t('resource.message'),
-            value: t('There is not enough information in the subscription to retrieve deployed objects data.'),
-          },
-        ])
         break
 
       case 'git':
@@ -307,10 +292,9 @@ function addK8Details(
 
   addPropertyToList(mainDetails, getNodePropery(node, ['specs', 'raw', 'spec', 'ports'], t('Ports')))
 
-  //subscription specific
   addPropertyToList(mainDetails, getNodePropery(node, ['specs', 'raw', 'spec', 'channel'], t('Channel')))
 
-  //subscription operator specific
+  // OLM operator properties
   addPropertyToList(
     mainDetails,
     getNodePropery(node, ['specs', 'raw', 'spec', 'installPlanApproval'], t('Install plan approved'))
@@ -441,9 +425,6 @@ function addK8Details(
 
   setApplicationDeployStatus(node, details, t, hubClusterName)
 
-  //subscriptions status
-  setSubscriptionDeployStatus(node, details, activeFilters, t, hubClusterName)
-
   //placement status
   setPlacementDeployStatus(node, details, t)
 
@@ -563,10 +544,6 @@ export const typeToShapeMap = Object.freeze({
     shape: 'other',
     className: 'default',
   },
-  package: {
-    shape: 'chart',
-    className: 'container',
-  },
   placement: {
     shape: 'placement',
     className: 'design',
@@ -615,13 +592,5 @@ export const typeToShapeMap = Object.freeze({
   storageclass: {
     shape: 'storageclass',
     className: 'default',
-  },
-  subscription: {
-    shape: 'subscription',
-    className: 'design',
-  },
-  subscriptionblocked: {
-    shape: 'subscriptionblocked',
-    className: 'design',
   },
 })

@@ -65,8 +65,6 @@ describe('DetailsView no components', () => {
       type: 'deployment',
       specs: {
         isDesign: true,
-        activeChannel: '__ALL__/__ALL__//__ALL__/__ALL__',
-        channels: ['default/mortgage-app-subscription//default/mortgage-channel'],
         raw: {
           metadata: {
             namespace: 'default',
@@ -240,8 +238,6 @@ const mockLaidoutNodes: { laidoutNodes: TopologyNodeWithStatus[] } = {
       type: 'application',
       specs: {
         isDesign: true,
-        activeChannel: '__ALL__/__ALL__//__ALL__/__ALL__',
-        channels: ['default/mortgage-app-subscription//default/mortgage-channel'],
         raw: {
           metadata: {
             namespace: 'default',
@@ -276,55 +272,6 @@ const mockLaidoutNodes: { laidoutNodes: TopologyNodeWithStatus[] } = {
         ],
         x: 76.5,
         y: 1.5,
-        section: { name: 'preset', hashCode: 872479835, x: 0, y: 0 },
-      },
-    },
-    {
-      id: 'member--subscription--default--mortgage-app-subscription',
-      uid: 'member--subscription--default--mortgage-app-subscription',
-      name: 'mortgage-app-subscription',
-      cluster: '',
-      clusterName: null,
-      type: 'subscription',
-      specs: {
-        isDesign: true,
-        hasRules: true,
-        isPlaced: true,
-        row: 20,
-        raw: {
-          metadata: {
-            namespace: 'default',
-          },
-        },
-      },
-      namespace: 'default',
-      topology: null,
-      labels: null,
-      __typename: 'Resource',
-      layout: {
-        uid: 'member--subscription--default--mortgage-app-subscription',
-        type: 'subscription',
-        label: 'mortgage-app-↵subscription',
-        compactLabel: 'mortgage-app..↵subscription',
-        nodeIcons: {},
-        nodeStatus: '',
-        isDisabled: false,
-        title: '',
-        description: 'default',
-        tooltips: [
-          {
-            name: 'Subscription',
-            value: 'mortgage-app-subscription',
-            href: "/multicloud/search?filters={'textsearch':'kind:Subscription name:mortgage-app-subscription'}",
-          },
-          {
-            name: 'Namespace',
-            value: 'default',
-            href: "/multicloud/search?filters={'textsearch':'kind:Namespace name:default'}",
-          },
-        ],
-        x: 76.5,
-        y: 121.5,
         section: { name: 'preset', hashCode: 872479835, x: 0, y: 0 },
       },
     },
@@ -751,7 +698,6 @@ const mockData = {
         nodeRadius: 30,
       },
       deployable: { shape: 'deployable', className: 'design' },
-      subscription: { shape: 'subscription', className: 'design' },
       rules: { shape: 'placements', className: 'design' },
       clusters: { shape: 'cluster', className: 'container' },
       helmrelease: { shape: 'chart', className: 'container' },

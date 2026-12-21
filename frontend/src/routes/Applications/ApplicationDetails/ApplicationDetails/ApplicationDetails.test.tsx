@@ -2,7 +2,7 @@
 import { render } from '@testing-library/react'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
-import { channelsState, managedClustersState, namespacesState, subscriptionsState } from '../../../../atoms'
+import { managedClustersState } from '../../../../atoms'
 import { nockIgnoreApiPaths, nockIgnoreRBAC, nockRBAC } from '../../../../lib/nock-util'
 import { waitForNock, waitForText } from '../../../../lib/test-util'
 
@@ -11,73 +11,14 @@ import {
   ApplicationSetKind,
   ArgoApplicationApiVersion,
   ArgoApplicationKind,
-  Channel,
-  ChannelApiVersion,
-  ChannelKind,
   ManagedCluster,
   ManagedClusterApiVersion,
   ManagedClusterKind,
-  Namespace,
-  NamespaceApiVersion,
-  NamespaceKind,
-  Subscription,
-  SubscriptionApiVersion,
-  SubscriptionKind,
 } from '../../../../resources'
 import { ApplicationDataType, ApplicationDetailsContext } from '../ApplicationDetails'
 import { ApplicationDetailsPageContent } from './ApplicationDetails'
 
 //////////////// Mock Data /////////////////
-
-const mockSubscription1: Subscription = {
-  kind: SubscriptionKind,
-  apiVersion: SubscriptionApiVersion,
-  metadata: {
-    name: 'helloworld-simple-subscription-1',
-    namespace: 'helloworld-simple-ns',
-    uid: 'fd3dfc08-5d41-4449-b450-527bebc2509d',
-  },
-  spec: {
-    channel: 'ggithubcom-app-samples-ns/ggithubcom-app-samples',
-    placement: {
-      placementRef: {
-        kind: 'Placement',
-        name: 'helloworld-simple-placement-1',
-      },
-    },
-  },
-}
-const mockSubscription2: Subscription = {
-  kind: SubscriptionKind,
-  apiVersion: SubscriptionApiVersion,
-  metadata: {
-    name: 'helloworld-simple-subscription-2',
-    namespace: 'helloworld-simple-ns',
-    uid: 'fd3dfc08-5d41-4449-b450-527bebc2509d',
-  },
-  spec: {
-    channel: 'ggithubcom-app-samples-ns/ggithubcom-app-samples',
-    placement: {
-      placementRef: {
-        kind: 'Placement',
-        name: 'helloworld-simple-placement-2',
-      },
-    },
-  },
-}
-
-const mockChannel0: Channel = {
-  apiVersion: ChannelApiVersion,
-  kind: ChannelKind,
-  metadata: {
-    name: 'channel-0',
-    namespace: 'ch-namespace-0',
-  },
-  spec: {
-    pathname: 'https://test.com/test.git',
-    type: 'Git',
-  },
-}
 
 const mockManagedCluster0: ManagedCluster = {
   apiVersion: ManagedClusterApiVersion,
@@ -110,7 +51,6 @@ const mockApplicationDataArgo: ApplicationDataType = {
   refreshTime: 1648135176039,
   appData: {
     relatedKinds: ['ApplicationSet', 'Placement', 'Cluster', 'Service', 'Deployment', 'ReplicaSet', 'Pod', 'Route'],
-    subscription: null,
   },
   application: {
     app: {
@@ -190,7 +130,6 @@ const mockApplicationDataArgoApp: ApplicationDataType = {
   refreshTime: 1648135176039,
   appData: {
     relatedKinds: ['Application', 'Placement', 'Cluster', 'Service', 'Deployment', 'ReplicaSet', 'Pod', 'Route'],
-    subscription: null,
   },
   application: {
     app: {
@@ -237,15 +176,6 @@ const mockApplicationDataArgoApp: ApplicationDataType = {
   },
 }
 
-const mockNamespaces: Namespace[] = ['namespace1', 'namespace2', 'namespace3'].map((name) => ({
-  apiVersion: NamespaceApiVersion,
-  kind: NamespaceKind,
-  metadata: { name },
-}))
-
-const mockSubscriptions = [mockSubscription1, mockSubscription2]
-const mockChannels: Channel[] = [mockChannel0]
-
 const mockManagedClusters: ManagedCluster[] = [mockManagedCluster0]
 
 //////////////// Test /////////////////
@@ -270,8 +200,6 @@ describe('Overview Tab', () => {
     render(
       <StateProvider
         initializeStore={(store) => {
-          store.set(subscriptionsState, mockSubscriptions)
-          store.set(channelsState, mockChannels)
           store.set(managedClustersState, mockManagedClusters)
         }}
       >
@@ -350,8 +278,6 @@ describe('Overview Tab', () => {
     render(
       <StateProvider
         initializeStore={(store) => {
-          store.set(subscriptionsState, mockSubscriptions)
-          store.set(channelsState, mockChannels)
           store.set(managedClustersState, mockManagedClusters)
         }}
       >
@@ -381,7 +307,6 @@ describe('Overview Tab', () => {
       refreshTime: 1648135176039,
       appData: {
         relatedKinds: ['Application'],
-        subscription: null,
       },
       application: {
         app: {
@@ -422,12 +347,7 @@ describe('Overview Tab', () => {
       applicationData: mockArgoAppWithSource,
     }
     render(
-      <StateProvider
-        initializeStore={(store) => {
-          store.set(subscriptionsState, [])
-          store.set(channelsState, [])
-        }}
-      >
+      <StateProvider initializeStore={() => {}}>
         <MemoryRouter>
           <Routes>
             <Route element={<Outlet context={context} />}>
@@ -449,7 +369,6 @@ describe('Overview Tab', () => {
       refreshTime: 1648135176039,
       appData: {
         relatedKinds: ['Application'],
-        subscription: null,
       },
       application: {
         app: {
@@ -497,12 +416,7 @@ describe('Overview Tab', () => {
       applicationData: mockArgoAppWithSources,
     }
     render(
-      <StateProvider
-        initializeStore={(store) => {
-          store.set(subscriptionsState, [])
-          store.set(channelsState, [])
-        }}
-      >
+      <StateProvider initializeStore={() => {}}>
         <MemoryRouter>
           <Routes>
             <Route element={<Outlet context={context} />}>
@@ -526,7 +440,6 @@ describe('Overview Tab', () => {
       refreshTime: 1648135176039,
       appData: {
         relatedKinds: ['ApplicationSet'],
-        subscription: null,
       },
       application: {
         app: {
@@ -573,12 +486,7 @@ describe('Overview Tab', () => {
       applicationData: mockAppSetWithSource,
     }
     render(
-      <StateProvider
-        initializeStore={(store) => {
-          store.set(subscriptionsState, [])
-          store.set(channelsState, [])
-        }}
-      >
+      <StateProvider initializeStore={() => {}}>
         <MemoryRouter>
           <Routes>
             <Route element={<Outlet context={context} />}>
@@ -600,7 +508,6 @@ describe('Overview Tab', () => {
       refreshTime: 1648135176039,
       appData: {
         relatedKinds: ['ApplicationSet'],
-        subscription: null,
       },
       application: {
         app: {
@@ -654,12 +561,7 @@ describe('Overview Tab', () => {
       applicationData: mockAppSetWithSources,
     }
     render(
-      <StateProvider
-        initializeStore={(store) => {
-          store.set(subscriptionsState, [])
-          store.set(channelsState, [])
-        }}
-      >
+      <StateProvider initializeStore={() => {}}>
         <MemoryRouter>
           <Routes>
             <Route element={<Outlet context={context} />}>
@@ -683,7 +585,6 @@ describe('Overview Tab', () => {
       refreshTime: 1648135176039,
       appData: {
         relatedKinds: ['ApplicationSet'],
-        subscription: null,
       },
       application: {
         app: {
@@ -726,29 +627,11 @@ describe('Overview Tab', () => {
       },
     }
 
-    const mockChannelForSearch: Channel = {
-      apiVersion: ChannelApiVersion,
-      kind: ChannelKind,
-      metadata: {
-        name: 'search-channel',
-        namespace: 'argocd',
-      },
-      spec: {
-        pathname: 'https://charts.example.com/from-search',
-        type: 'HelmRepo',
-      },
-    }
-
     const context: Partial<ApplicationDetailsContext> = {
       applicationData: mockAppSetWithSearchData,
     }
     render(
-      <StateProvider
-        initializeStore={(store) => {
-          store.set(subscriptionsState, [])
-          store.set(channelsState, [mockChannelForSearch])
-        }}
-      >
+      <StateProvider initializeStore={() => {}}>
         <MemoryRouter>
           <Routes>
             <Route element={<Outlet context={context} />}>
@@ -767,7 +650,6 @@ describe('Overview Tab', () => {
       refreshTime: 1648135176039,
       appData: {
         relatedKinds: ['Application'],
-        subscription: null,
       },
       application: {
         app: {
@@ -803,12 +685,7 @@ describe('Overview Tab', () => {
       applicationData: mockArgoAppNoSource,
     }
     render(
-      <StateProvider
-        initializeStore={(store) => {
-          store.set(subscriptionsState, [])
-          store.set(channelsState, [])
-        }}
-      >
+      <StateProvider initializeStore={() => {}}>
         <MemoryRouter>
           <Routes>
             <Route element={<Outlet context={context} />}>
@@ -827,7 +704,6 @@ describe('Overview Tab', () => {
       refreshTime: 1648135176039,
       appData: {
         relatedKinds: ['ApplicationSet'],
-        subscription: null,
       },
       application: {
         app: {
@@ -869,12 +745,7 @@ describe('Overview Tab', () => {
       applicationData: mockAppSetNoSource,
     }
     render(
-      <StateProvider
-        initializeStore={(store) => {
-          store.set(subscriptionsState, [])
-          store.set(channelsState, [])
-        }}
-      >
+      <StateProvider initializeStore={() => {}}>
         <MemoryRouter>
           <Routes>
             <Route element={<Outlet context={context} />}>
@@ -912,10 +783,7 @@ describe('Overview Tab RBAC', () => {
     render(
       <StateProvider
         initializeStore={(store) => {
-          store.set(subscriptionsState, mockSubscriptions)
-          store.set(channelsState, mockChannels)
           store.set(managedClustersState, mockManagedClusters)
-          store.set(namespacesState, mockNamespaces)
         }}
       >
         <MemoryRouter>
@@ -952,10 +820,7 @@ describe('Overview Tab RBAC', () => {
     render(
       <StateProvider
         initializeStore={(store) => {
-          store.set(subscriptionsState, mockSubscriptions)
-          store.set(channelsState, mockChannels)
           store.set(managedClustersState, mockManagedClusters)
-          store.set(namespacesState, mockNamespaces)
         }}
       >
         <MemoryRouter>
@@ -992,10 +857,7 @@ describe('Overview Tab RBAC', () => {
     render(
       <StateProvider
         initializeStore={(store) => {
-          store.set(subscriptionsState, mockSubscriptions)
-          store.set(channelsState, mockChannels)
           store.set(managedClustersState, mockManagedClusters)
-          store.set(namespacesState, mockNamespaces)
         }}
       >
         <MemoryRouter>

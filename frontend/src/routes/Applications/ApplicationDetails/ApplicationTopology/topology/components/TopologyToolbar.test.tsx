@@ -49,12 +49,6 @@ jest.mock('../../components/LegendView', () => ({
   default: () => <div data-testid="legend-view">Legend View</div>,
 }))
 
-// Mock ChannelControl
-jest.mock('../../components/ChannelControl', () => ({
-  __esModule: true,
-  default: () => <div data-testid="channel-control">Channel Control</div>,
-}))
-
 const createMockToolbarControl = (overrides?: Partial<ToolbarControl>): ToolbarControl => ({
   allClusters: undefined,
   activeClusters: undefined,
@@ -75,11 +69,6 @@ const createMockTopologyProps = (overrides?: Partial<TopologyProps>): TopologyPr
   elements: {
     nodes: [],
     links: [],
-  },
-  channelControl: {
-    allChannels: [],
-    activeChannel: undefined,
-    setActiveChannel: jest.fn(),
   },
   toolbarControl: createMockToolbarControl(),
   argoAppDetailsContainerControl: {
@@ -164,37 +153,6 @@ describe('TopologyToolbar tests', () => {
       render(<TopologyToolbar {...props} />)
 
       expect(screen.getByText(/Types/)).toBeInTheDocument()
-    })
-  })
-
-  describe('Channel control', () => {
-    test('renders channel control when multiple channels exist', () => {
-      const props = createMockTopologyProps({
-        channelControl: {
-          allChannels: ['channel1', 'channel2'],
-          activeChannel: 'channel1',
-          setActiveChannel: jest.fn(),
-        },
-      })
-      const { container } = render(<TopologyToolbar {...props} />)
-
-      // Channel control should be rendered when more than 1 channel exists
-      const channelControl =
-        container.querySelector('[data-testid="channel-control"]') || screen.queryByTestId('channel-control')
-      expect(channelControl).toBeInTheDocument()
-    })
-
-    test('does not render channel control when only one channel exists', () => {
-      const props = createMockTopologyProps({
-        channelControl: {
-          allChannels: ['channel1'],
-          activeChannel: 'channel1',
-          setActiveChannel: jest.fn(),
-        },
-      })
-      render(<TopologyToolbar {...props} />)
-
-      expect(screen.queryByTestId('channel-control')).not.toBeInTheDocument()
     })
   })
 

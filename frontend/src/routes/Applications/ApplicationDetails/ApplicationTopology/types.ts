@@ -1,17 +1,6 @@
 import { Dispatch, SetStateAction } from 'react'
 import type { TopologyAlert } from './analysis/analyzeTopology'
-import {
-  AnsibleJob,
-  Application,
-  ArgoApplication,
-  Channel,
-  Metadata,
-  Placement,
-  PlacementDecision,
-  SubscriptionReport,
-  Subscription,
-  IResource,
-} from '../../../../resources'
+import { ArgoApplication, Metadata, PlacementDecision, IResource } from '../../../../resources'
 import type { AppSetModelType } from '../../../../resources'
 import type { TFunction } from 'i18next'
 import { ArgoAppDetailsContainerData, ClusterDetailsContainerData } from './ApplicationTopology'
@@ -129,8 +118,6 @@ interface IAppSetData {
 
 // Core application model returned by getApplication
 export interface ApplicationModel extends Partial<IAppSetData> {
-  channels?: SetStateAction<string[]>
-  activeChannel?: SetStateAction<string | undefined>
   name: string
   namespace: string
   app: any
@@ -140,136 +127,6 @@ export interface ApplicationModel extends Partial<IAppSetData> {
   isOCPApp: boolean
   isFluxApp: boolean
   appSetClusters?: AppSetCluster[]
-}
-
-// Minimal channel kind used to associate subscriptions to channels
-export interface ChannelKind {
-  metadata: {
-    name: string
-    namespace: string
-    [key: string]: unknown
-  }
-  [key: string]: unknown
-}
-
-// Minimal placement decision shape used to collect cluster names
-export interface PlacementDecisionKind {
-  metadata: {
-    namespace: string
-    labels?: Record<string, string>
-    [key: string]: unknown
-  }
-  status?: {
-    decisions?: Array<{
-      clusterName: string
-      clusterNamespace?: string
-      [key: string]: unknown
-    }>
-  }
-  [key: string]: unknown
-}
-
-// Minimal Placement resource
-export interface PlacementResource {
-  kind?: string
-  metadata: { name: string; namespace: string; [key: string]: unknown }
-  [key: string]: unknown
-}
-
-// Minimal AnsibleJob used for pre/post hooks
-export interface AnsibleJobModel extends AnsibleJob {
-  hookType?: string
-}
-
-// Minimal subscription report used to render deployed resources
-export interface SubscriptionReportResource {
-  name: string
-  namespace: string
-  kind: string
-  template?: Record<string, unknown>
-  resources?: unknown
-  resourceCount?: number
-  [key: string]: unknown
-}
-
-export interface SubscriptionReportResult {
-  source?: string
-  result?: string
-  [key: string]: unknown
-}
-
-// Minimal Subscription resource shape with fields accessed by topology helpers
-export interface SubscriptionKind {
-  metadata: { name: string; namespace: string; [key: string]: unknown }
-  spec?: {
-    channel?: string
-    placement?: {
-      local?: boolean
-      placementRef?: { name?: string; kind?: string }
-      [key: string]: unknown
-    }
-    packageOverrides?: Array<{ packageName?: string; [key: string]: unknown }>
-    [key: string]: unknown
-  }
-  status?: Record<string, unknown>
-  // Derived/augmented fields used during model building
-  report?: SubscriptionReport
-  prehooks?: AnsibleJob[]
-  posthooks?: AnsibleJob[]
-  channels?: ChannelKind[]
-  decisions?: PlacementDecisionKind[]
-  placements?: Placement[]
-  deployablePaths?: string[]
-  isChucked?: boolean
-  rules?: unknown[]
-  [key: string]: unknown
-}
-
-// Model used by subscription application view
-export interface SubscriptionApplicationModel extends ApplicationModel {
-  channels: string[]
-  subscriptions: SubscriptionKind[]
-  allSubscriptions: SubscriptionKind[]
-  allChannels: ChannelKind[]
-  allClusters: string[]
-  reports: Array<SubscriptionReport>
-  [key: string]: unknown
-}
-
-// Maps and entries used by subscription model helpers
-export interface SubscriptionHookMapEntry {
-  deployableName: string
-  subscription: SubscriptionKind
-}
-
-export type SubscriptionHooksMap = Record<string, SubscriptionHookMapEntry[]>
-
-export interface SubscriptionDecisionMapEntry {
-  ruleName: string
-  subscription: SubscriptionKind
-}
-
-export type SubscriptionDecisionsMap = Record<string, SubscriptionDecisionMapEntry[]>
-
-export interface SubscriptionChannelMapEntry {
-  chnName: string
-  subscription: SubscriptionKind
-}
-
-export type SubscriptionChannelsMap = Record<string, SubscriptionChannelMapEntry[]>
-
-export type SubscriptionPlacementsMap = Record<string, SubscriptionDecisionMapEntry[]>
-
-// Extend SharedStates with optional resources used by subscription model helpers
-
-// Minimal shape for global shared state-backed resource state consumed by model helpers
-export interface SharedStates {
-  applications: Application[]
-  placementDecisions?: PlacementDecision[]
-  placements: Placement[]
-  subscriptions?: Subscription[]
-  channels?: Channel[]
-  subscriptionReports?: SubscriptionReport[]
 }
 
 // Topology model types
@@ -309,7 +166,6 @@ export interface Topology {
 
 // Output of getApplicationData used to form search queries
 export interface ApplicationData {
-  subscription: string | null
   relatedKinds: string[]
   // Optional fields for Argo handling
   isArgoApp?: boolean
@@ -326,7 +182,7 @@ export type StatusCode = 0 | 1 | 2 | 3
 export type ArgoHealthStatus = 'Healthy' | 'Degraded' | 'Missing' | 'Progressing' | 'Unknown' | 'Suspended'
 
 // Pulse colors for node status visualization
-export type PulseColor = 'red' | 'green' | 'yellow' | 'orange' | 'blocked' | 'spinner' | 'sync'
+export type PulseColor = 'red' | 'green' | 'yellow' | 'orange' | 'spinner' | 'sync'
 
 // Resource state types
 export type ResourceState =
@@ -348,21 +204,16 @@ export type ResourceState =
 // Cluster status types
 export type ClusterStatus = 'ok' | 'ready' | 'offline' | 'unknown' | 'pendingimport' | 'notaccepted' | ''
 
-// Subscription status types
-export type SubscriptionStatus = 'Subscribed' | 'Propagated' | 'Failed'
-
 // Node types in the topology
 export type NodeType =
   | 'application'
   | 'applicationset'
-  | 'subscription'
   | 'cluster'
   | 'placements'
   | 'placement'
   | 'placementDecision'
   | 'pod'
   | 'ansiblejob'
-  | 'package'
   | 'namespace'
   | 'ocpapplication'
   | 'fluxapplication'
@@ -405,11 +256,6 @@ export interface ResourceItemWithStatus extends ResourceItem {
   [key: string]: unknown
 }
 
-// Subscription item interface
-export interface SubscriptionItem extends ResourceItemWithStatus {
-  status?: SubscriptionStatus | string
-}
-
 // Pod information interface
 export interface PodInfo extends ResourceItemWithStatus {
   restarts?: number
@@ -423,7 +269,6 @@ export interface NodeSpecs {
   pulse?: PulseColor
   shapeType?: string
   isDesign?: boolean
-  isBlocked?: boolean
   raw?: {
     apiVersion?: string
     spec?: Record<string, unknown>
@@ -431,13 +276,11 @@ export interface NodeSpecs {
     hookType?: string
     [key: string]: unknown
   }
-  channels?: unknown[]
   clusters?: ClusterInfo[]
   appClusters?: string[]
   clustersNames?: string[]
   targetNamespaces?: Record<string, unknown>
   searchClusters?: ClusterInfo[] | string[]
-  subscriptionModel?: ResourceMap
   podModel?: ResourceMap
   resourceCount?: number
   relatedApps?: ArgoApplication[]
@@ -452,7 +295,6 @@ export interface TopologyNodeWithStatus extends TopologyNode {
   isPlacement?: boolean
   isArgoCDPullModelTargetLocalCluster?: boolean
   isPlacementFound?: boolean
-  report?: SubscriptionReport
   [key: string]: unknown
 }
 
@@ -484,9 +326,6 @@ export interface DetailItem extends Record<string, unknown> {
     argoAppList: ArgoApp[]
   }
 }
-
-// Window status array for subscription time windows
-export type WindowStatusArray = string[]
 
 // Types for computeRelated functionality
 
@@ -578,32 +417,6 @@ export interface AppClusterSummary {
   remoteCount: number
 }
 
-// Helm release detection helper
-export interface HelmReleaseDetector {
-  value: boolean
-}
-
-// Types for relatedResources functionality
-
-// Resource definition within a report
-export interface ReportResource {
-  kind: string
-  name: string
-  namespace: string
-}
-
-// Individual result within a report indicating deployment status
-export interface ReportResult {
-  source: string
-  result: string
-}
-
-// Report structure containing resources and deployment results
-export interface ResourceReport {
-  resources?: ReportResource[]
-  results?: ReportResult[]
-}
-
 // Search query structure for finding related resources
 export interface RelatedResourcesSearchQuery {
   keywords: string[]
@@ -634,23 +447,10 @@ export interface RelatedResourcesSearchResponse {
   }
 }
 
-// Structure for storing related resources by resource key
-export interface RelatedResourcesMap {
-  [resourceKey: string]: {
-    related?: RelatedKindGroup[]
-    template?: Record<string, unknown>
-  }
-}
-
 // Additional types for topology.ts functionality
 
 // Cluster grouping state tracker
 export interface ClusterGroupingState {
-  value: boolean
-}
-
-// Helm releases detection state tracker
-export interface HelmReleasesState {
   value: boolean
 }
 
@@ -661,8 +461,6 @@ export interface TopologyResourceMap {
 
 // Diagram elements returned by getDiagramElements function
 export interface DiagramElements {
-  activeChannel: string | null
-  channels: string[]
   links: TopologyLink[]
   nodes: TopologyNode[]
 }
@@ -682,26 +480,6 @@ export interface ArgoData {
 // Extended topology with optional raw search data (used by OCP/Flux apps)
 export interface ExtendedTopology extends Topology {
   rawSearchData?: unknown
-}
-
-// Types for topologySubscription functionality
-
-// Rule decision mapping for placement decisions
-export interface RuleDecisionMap {
-  [clusterName: string]: string
-}
-
-// Service mapping for service owners (Route, Ingress, StatefulSet)
-export interface ServiceMap {
-  [serviceName: string]: string
-}
-
-// Parent object information for deployed resources
-export interface ParentObject {
-  parentId: string
-  parentName: string
-  parentType: string
-  parentSpecs: Record<string, unknown>
 }
 
 // ArgoAppDetailsContainer component types
@@ -762,57 +540,6 @@ export interface ArgoResourceAction extends ResourceAction {
 
 // Status type for legend status descriptions
 export type LegendStatusType = 'success' | 'pending' | 'warning' | 'failure'
-
-// Channel control interfaces for ChannelControl component
-
-export interface ChannelItem {
-  chnl: string
-  splitChn: RegExpExecArray
-  subchannels: SubChannelItem[]
-}
-
-export interface SubChannelItem {
-  chnl: string
-  beg: string
-  end: string
-  text: string
-}
-
-export interface DisplayChannel {
-  id: string
-  text: string
-  chn: string
-  subchannels: SubChannelItem[]
-}
-
-export interface ChannelControlProps {
-  channelControl?: ChannelControlData
-  t: TFunction
-  setDrawerContent?: (
-    title: string,
-    isInline: boolean,
-    isResizable: boolean,
-    disableDrawerHead: boolean,
-    drawerPanelBodyHasNoPadding: boolean,
-    panelContent: React.ReactNode | React.ReactNode[],
-    closeDrawer: boolean
-  ) => void
-}
-export interface ChannelControlData {
-  allChannels: string[]
-  activeChannel?: string
-  setActiveChannel?: (channel: string) => void
-}
-
-export interface ChannelControlState {
-  currentChannel: DisplayChannel | SubChannelItem | Record<string, never>
-  fetchChannel?: string
-}
-
-export interface SelectedSubscriptionData {
-  selectedSubscription: DisplayChannel | null
-  selectedPageForCurrentSubs: number
-}
 
 // Props interface for LegendView component
 export interface LegendViewProps {
@@ -942,7 +669,7 @@ export interface DetailsTableNodeSpecs {
   }>
   clustersNames?: string[]
   replicaCount?: number
-  [key: string]: unknown // Allow for dynamic model properties like subscriptionModel, podModel, etc.
+  [key: string]: unknown // Allow for dynamic resource model properties.
 }
 export type DetailsTableNodeSpecsStatusMap = Record<
   string,
@@ -1097,20 +824,6 @@ export interface DetailsViewState {
   filteredNode?: TopologyNodeWithStatus
 }
 
-// Test-specific types for ChannelController.test.ts
-
-// Mock channel control data structure for testing
-export interface MockChannelControlData {
-  /** Currently active channel identifier */
-  activeChannel: string
-  /** Flag indicating if channel is currently being changed */
-  isChangingChannel?: boolean
-  /** Mock function for changing the active channel */
-  changeTheChannel: jest.Mock
-  /** Array of all available channel strings */
-  allChannels: string[]
-}
-
 // Mock translation function type for testing
 export type MockTranslationFunction = (key: string) => string
 
@@ -1123,8 +836,6 @@ export type MockSetDrawerContent = jest.Mock
 export interface ResourceStatusResult {
   /** Resource statuses data from search or processing */
   resourceStatuses: unknown
-  /** Related resources mapping (optional, used by subscription resources) */
-  relatedResources?: RelatedResourcesMap
 }
 
 // Parameters for getResourceStatuses function
@@ -1133,7 +844,7 @@ export interface GetResourceStatussParams {
   application: ApplicationModel
   /** Application data with search queries and related information */
   appData: Record<string, unknown>
-  /** Topology data structure (optional, used by Argo and subscription apps) */
+  /** Topology data structure */
   topology?: ExtendedTopology
 }
 
@@ -1141,8 +852,6 @@ export interface GetResourceStatussParams {
 export interface GetResourceStatussResult {
   /** Processed resource statuses data */
   resourceStatuses: any
-  /** Related resources mapping */
-  relatedResources: RelatedResourcesMap
   /** Application data with computed statuses */
   appDataWithStatuses: Record<string, any>
 }
@@ -1391,18 +1100,6 @@ export interface ArgoResourceStatusResult {
   resourceStatuses: unknown
 }
 
-// Types for resourceStatusesSubscription functionality
-
-/**
- * Application data structure used to build search queries for subscription resources
- */
-export interface SubscriptionApplicationData {
-  /** Selected subscription name for filtering resources */
-  subscription?: string
-  /** Array of related Kubernetes resource kinds to include in search */
-  relatedKinds?: string[]
-}
-
 // Types for topologyArgo functionality
 
 /**
@@ -1453,10 +1150,6 @@ export interface ArgoApplicationTopologyData {
     }
     [key: string]: unknown
   }
-  /** Active channel information */
-  activeChannel?: string
-  /** Available channels */
-  channels?: unknown[]
 }
 
 /**
@@ -1617,33 +1310,10 @@ export interface AppSetTopologyResult {
 }
 
 /**
- * Function parameters for getSubscriptionResourceStatuses
- */
-export interface GetSubscriptionResourceStatusesParams {
-  /** Application model containing name, namespace, and reports */
-  application: ApplicationModel & {
-    /** Array of resource reports from subscription deployments */
-    reports?: ResourceReport[]
-  }
-  /** Optional application data for filtering and query customization */
-  appData?: SubscriptionApplicationData
-}
-
-/**
- * Result structure returned by getSubscriptionResourceStatuses function
- */
-export interface SubscriptionResourceStatusResult {
-  /** Resource statuses data from search query */
-  resourceStatuses: any
-  /** Map of related resources keyed by resource identifier */
-  relatedResources: RelatedResourcesMap
-}
-
-/**
  * Parameters for getQueryStringForResource function
  */
 export interface QueryStringResourceParams {
-  /** Resource type name (e.g., 'Subscription', 'Application') */
+  /** Resource type name (e.g., 'Application') */
   resourcename: string
   /** Resource name to filter by */
   name: string
