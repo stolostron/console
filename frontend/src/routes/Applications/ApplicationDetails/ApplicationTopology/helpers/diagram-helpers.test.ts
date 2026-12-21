@@ -5,7 +5,7 @@ import i18n from 'i18next'
 import { v4 as uuidv4 } from 'uuid'
 import { nockIgnoreApiPaths, nockList, nockOff } from '../../../../../lib/nock-util'
 import { waitForNock } from '../../../../../lib/test-util'
-import type { DetailItem, DetailsList, HelmReleaseDetector, NodeLike, ResourceAction, Translator } from '../types'
+import type { DetailItem, DetailsList, NodeLike, ResourceAction, Translator } from '../types'
 import {
   addIngressNodeInfo,
   addNodeInfoPerCluster,
@@ -15,14 +15,11 @@ import {
   addOCPRouteLocation,
   addPropertyToList,
   checkNotOrObjects,
-  computeResourceName,
   createEditLink,
   createResourceSearchLink,
-  getNameWithoutChartRelease,
   getNodePropery,
   parseApplicationNodeName,
   processResourceActionLink,
-  removeReleaseGeneratedSuffix,
 } from './diagram-helpers'
 
 // Mock UUID v4 to return predictable values during testing
@@ -100,219 +97,6 @@ describe('addPropertyToList undefined data', () => {
 describe('addPropertyToList falsy defined data', () => {
   it('pushes false', () => {
     expect(addPropertyToList<boolean>([], false)).toEqual([false])
-  })
-})
-
-describe('computeResourceName node with pods no _hostingDeployable', () => {
-  it('nodeMustHavePods POD no _hostingDeployable', () => {
-    expect(
-      computeResourceName(
-        {
-          kind: 'pod',
-          cluster: 'sharingpenguin',
-          name: 'redis-secondary-5bdcfd74c7-22ljj',
-          label: 'app; pod-template-hash=5bdcfd74c7; role=secondary; tier=backend',
-        } as any,
-        null,
-        'redis-secondary',
-        { value: true }
-      )
-    ).toEqual('pod-redis-secondary')
-  })
-})
-
-describe('computeResourceName node with pods with _hostingDeployable', () => {
-  it('nodeMustHavePods POD with _hostingDeployable', () => {
-    expect(
-      computeResourceName(
-        {
-          kind: 'pod',
-          cluster: 'sharingpenguin',
-          name: 'redis-secondary-5bdcfd74c7-22ljj',
-          label: 'app=redis; pod-template-hash=5bdcfd74c7; role=secondary; tier=backend',
-          _hostingDeployable: 'aaa',
-        } as any,
-        null,
-        'redis-secondary',
-        { value: true }
-      )
-    ).toEqual('pod-redis-secondary')
-  })
-})
-
-describe('getNameWithoutChartRelease', () => {
-  const nodeNameSameAsChartRelease: NodeLike = {
-    _uid: 'ui-dev-remote/679d65a8-8091-4aa9-87c8-0c9a568ca793',
-    cluster: 'ui-dev-remote',
-    selfLink: '/api/v1/namespaces/val-helm-alias2-ns/secrets/my-redis',
-    _clusterNamespace: 'ui-dev-remote',
-    created: '2021-03-17',
-    kind: 'secret',
-    name: 'my-redis',
-    namespace: 'val-helm-alias2-ns',
-    apiversion: 'v1',
-    label: 'app.kubernetes.io/managed-by=Helm; app=redis; chart=redis-12.8.3; heritage=Helm; release=my-redis',
-    _rbac: 'ui-dev-remote_null_secrets',
-  }
-
-  const node: NodeLike = {
-    apiversion: 'v1',
-    cluster: 'sharingpenguin',
-    container: 'secondary',
-    created: '2020-05-26T19:18:21Z',
-    kind: 'pod',
-    label:
-      'app=nginx-ingress; chart=nginx-ingress-1.36.3; component=default-backend; heritage=Helm; release=nginx-ingress-edafb',
-    name: 'nginx-ingress-edafb-default-backend',
-    namespace: 'app-guestbook-git-ns',
-    restarts: 0,
-    selfLink: '/api/v1/namespaces/app-guestbook-git-ns/pods/redis-secondary-5bdcfd74c7-22ljj',
-    startedAt: '2020-05-26T19:18:21Z',
-    status: 'Running',
-  }
-
-  const nodePod: NodeLike = {
-    _uid: 'local-cluster/d1332a59-0cdf-4bec-b034-7406e912ef58',
-    name: 'nginx-7697f9fd6d-qnf6s',
-    selfLink: '/api/v1/namespaces/vb-helm-nginx-ns/pods/nginx-7697f9fd6d-qnf6s',
-    kind: 'pod',
-    _rbac: 'vb-helm-nginx-ns_null_pods',
-    image: ['docker.io/bitnami/nginx:1.19.8-debian-10-r0'],
-    _hubClusterResource: 'true',
-    restarts: 0,
-    label:
-      'app.kubernetes.io/instance=nginx; app.kubernetes.io/managed-by=Helm; app.kubernetes.io/name=nginx; helm.sh/chart=nginx-8.7.1; pod-template-hash=7697f9fd6d',
-    status: 'Running',
-    cluster: 'local-cluster',
-    apiversion: 'v1',
-    container: 'nginx',
-    namespace: 'vb-helm-nginx-ns',
-  }
-
-  const nodeWithReleaseNameInTheName: NodeLike = {
-    apigroup: 'apps',
-    apiversion: 'v1',
-    cluster: 'local-cluster',
-    created: '2021-03-18T13:08:54Z',
-    kind: 'controllerrevision',
-    label: 'app=redis; chart=redis-12.2.4; controller.kubernetes.io/hash=7f77dbc994; release=redis; role=main',
-    name: 'redis-main-7f77dbc994',
-    namespace: 'helm-app2-demo-ns',
-    selfLink: '/apis/apps/v1/namespaces/helm-app2-demo-ns/controllerrevisions/redis-main-7f77dbc994',
-    _hubClusterResource: 'true',
-    _rbac: 'helm-app2-demo-ns_apps_controllerrevisions',
-    _uid: 'local-cluster/abb053a5-4e32-4c18-bc09-42af449ffdb2',
-  }
-
-  it('returns unchanged name for pod with no deployable', () => {
-    expect(
-      getNameWithoutChartRelease(node, 'nginx-ingress-edafb-default-backend', {
-        value: false,
-      } as HelmReleaseDetector)
-    ).toEqual('nginx-ingress-edafb-default-backend')
-  })
-
-  it('returns chart name for a related object, name same as the chart release name', () => {
-    expect(
-      getNameWithoutChartRelease(nodeNameSameAsChartRelease, 'my-redis', {
-        value: true,
-      } as HelmReleaseDetector)
-    ).toEqual('my-redis')
-  })
-
-  it('returns last string for a pod object, pod name - without hash - same as the release name', () => {
-    expect(
-      getNameWithoutChartRelease(nodePod, 'nginx-qnf6s', {
-        value: true,
-      } as HelmReleaseDetector)
-    ).toEqual('qnf6s')
-  })
-
-  it('returns name with release for resource with release name- contained by the resource name', () => {
-    expect(
-      getNameWithoutChartRelease(nodeWithReleaseNameInTheName, 'redis-main', {
-        value: false,
-      } as HelmReleaseDetector)
-    ).toEqual('redis-main')
-  })
-
-  const nodePodNoDeployable: NodeLike = {
-    apiversion: 'v1',
-    cluster: 'sharingpenguin',
-    container: 'secondary',
-    created: '2020-05-26T19:18:21Z',
-    kind: 'pod',
-    label:
-      'app=nginx-ingress; chart=nginx-ingress-1.36.3; component=default-backend; heritage=Helm; release=nginx-ingress-edafb',
-    name: 'nginx-ingress-edafb-default-backend',
-    namespace: 'app-guestbook-git-ns',
-    restarts: 0,
-    selfLink: '/api/v1/namespaces/app-guestbook-git-ns/pods/redis-secondary-5bdcfd74c7-22ljj',
-    startedAt: '2020-05-26T19:18:21Z',
-    status: 'Running',
-  }
-
-  it('getNameWithoutChartRelease for pod with no deployable', () => {
-    expect(
-      getNameWithoutChartRelease(nodePodNoDeployable, 'nginx-ingress-edafb-default-backend', {
-        value: false,
-      } as HelmReleaseDetector)
-    ).toEqual('nginx-ingress-edafb-default-backend')
-  })
-})
-
-describe('getNameWithoutChartRelease node with release name plus pod name', () => {
-  const node: NodeLike = {
-    apiversion: 'v1',
-    cluster: 'sharingpenguin',
-    container: 'secondary',
-    created: '2020-05-26T19:18:21Z',
-    kind: 'pod',
-    label:
-      'app=nginx-ingress; chart=nginx-ingress-1.36.3; component=default-backend; heritage=Helm; release=nginx-ingress-edafb',
-    name: 'nginx-ingress-edafb',
-    namespace: 'app-guestbook-git-ns',
-    restarts: 0,
-    selfLink: '/api/v1/namespaces/app-guestbook-git-ns/pods/redis-secondary-5bdcfd74c7-22ljj',
-    startedAt: '2020-05-26T19:18:21Z',
-    status: 'Running',
-  }
-
-  it('getNameWithoutChartRelease for pod with release name plus pod name', () => {
-    expect(
-      getNameWithoutChartRelease(node, 'nginx-ingress-edafb-controller', {
-        value: true,
-      } as HelmReleaseDetector)
-    ).toEqual('controller')
-  })
-})
-
-describe('getNameWithoutChartRelease node for helmrelease no label', () => {
-  const node: NodeLike = {
-    apigroup: 'helm.openshift.io',
-    apiversion: 'v1',
-    branch: 'main',
-    chartPath: 'test/github/helmcharts/chart1',
-    cluster: 'sharingpenguin',
-    created: '2020-07-07T00:11:41Z',
-    kind: 'helmrelease',
-    name: 'chart1-5a9ac',
-    namespace: 'helm-release-ns',
-    selfLink: '/apis/helm.openshift.io/v1/namespaces/helm-release-ns/helmreleases/chart1-5a9ac',
-    sourceType: 'git',
-    url: 'https://github.com/example/helm-releases',
-    _clusterNamespace: 'sharingpenguin',
-    _hostingDeployable: 'ch-git-helm/git-helm-chart1-1.1.1',
-    _rbac: 'sharingpenguin_helm.openshift.io_helmreleases',
-    _uid: 'sharingpenguin/c1e81dd9-6c12-443c-9300-b8da955370dc',
-  }
-
-  it('getNameWithoutChartRelease helm release  no no label', () => {
-    expect(
-      getNameWithoutChartRelease(node, 'ch-git-helm/git-helm-chart1-1.1.1', {
-        value: true,
-      } as HelmReleaseDetector)
-    ).toEqual('chart1-1.1.1')
   })
 })
 
@@ -1363,12 +1147,6 @@ describe('processResourceActionLink open route url', () => {
   it('processResourceActionLink open route url', () => {
     nockOff(`/apis/view.open-cluster-management.io/v1beta1/managedclusterviews/${MOCKED_UUID}`, 'listViewname1')
     expect(processResourceActionLink(genericLink, () => {}, t, 'local-cluster')).toEqual(result)
-  })
-})
-
-describe('removeReleaseGeneratedSuffix remove suffix', () => {
-  it('should remove generate suffix for the helmrelease', () => {
-    expect(removeReleaseGeneratedSuffix('nginx-ingress-66f46')).toEqual('nginx-ingress')
   })
 })
 

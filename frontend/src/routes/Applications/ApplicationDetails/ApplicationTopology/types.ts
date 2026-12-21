@@ -417,10 +417,6 @@ export interface AppClusterSummary {
   remoteCount: number
 }
 
-export interface HelmReleaseDetector {
-  value: boolean
-}
-
 // Search query structure for finding related resources
 export interface RelatedResourcesSearchQuery {
   keywords: string[]
