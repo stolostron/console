@@ -44,8 +44,8 @@ import {
   AppSetModelType,
   ArgoApplication,
   ArgoApplicationApiVersion,
+  ArgoApplicationDefinition,
   ArgoApplicationKind,
-  DiscoveredArgoApplicationDefinition,
   getApiVersionResourceGroup,
   IResource,
   IUIResource,
@@ -1017,7 +1017,7 @@ function ApplicationsOverviewContent() {
         })
       }
 
-      if (isResourceTypeOf(resource, DiscoveredArgoApplicationDefinition)) {
+      if (isResourceTypeOf(resource, ArgoApplicationDefinition)) {
         const argoAppType = resource as ArgoApplication
         if (!argoAppType.spec?.sources) {
           actions.push({
