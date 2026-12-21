@@ -392,7 +392,7 @@ export default function ApplicationDetailsPage() {
     [applicationData, refreshResources, toolbarControl]
   )
 
-  if (!applicationData) {
+  if (!applicationData && !applicationNotFound) {
     return <LoadingPage />
   }
   return (

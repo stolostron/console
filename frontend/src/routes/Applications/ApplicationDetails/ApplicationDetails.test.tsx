@@ -55,6 +55,9 @@ describe('ApplicationSet details page', () => {
     mockNavigate.mockClear()
     nockIgnoreRBAC()
     nockIgnoreApiPaths()
+  })
+
+  test('Edit application action navigates to Argo editor for an application set', async () => {
     // getApplication fetches appset data from the backend aggregate when apiVersion is an appset
     nockAggegateRequest(
       'appSetData',
@@ -74,9 +77,7 @@ describe('ApplicationSet details page', () => {
       200,
       true
     )
-  })
 
-  test('Edit application action navigates to Argo editor for an application set', async () => {
     const mocks = [
       {
         request: {
@@ -121,5 +122,41 @@ describe('ApplicationSet details page', () => {
       })
     )
     expect(mockNavigate).toHaveBeenCalledWith('/multicloud/applications/edit/argo/namespace-0/application-0')
+  })
+
+  test('shows an alert when the requested application cannot be resolved', async () => {
+    const mocks = [
+      {
+        request: {
+          query: SearchSchemaDocument,
+        },
+        result: {
+          data: {
+            searchSchema: {
+              allProperties: ['cluster', 'kind', 'label', 'name', 'namespace'],
+            },
+          },
+        },
+      },
+    ]
+
+    render(
+      <StateProvider
+        initializeStore={(store) => {
+          store.set(managedClustersState, mockManagedClusters)
+          store.set(managedClusterInfosState, mockManagedClusterInfos)
+        }}
+      >
+        <MemoryRouter initialEntries={['/?apiVersion=application.app.k8s.io']}>
+          <MockedProvider mocks={mocks}>
+            <PluginContext.Provider value={{ ...defaultPlugin, acmExtensions: acmExtension }}>
+              <ApplicationDetailsPage />
+            </PluginContext.Provider>
+          </MockedProvider>
+        </MemoryRouter>
+      </StateProvider>
+    )
+
+    expect(await screen.findByText('Application not found!')).toBeInTheDocument()
   })
 })

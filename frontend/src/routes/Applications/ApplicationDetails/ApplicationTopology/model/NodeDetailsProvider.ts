@@ -292,6 +292,8 @@ function addK8Details(
 
   addPropertyToList(mainDetails, getNodePropery(node, ['specs', 'raw', 'spec', 'ports'], t('Ports')))
 
+  addPropertyToList(mainDetails, getNodePropery(node, ['specs', 'raw', 'spec', 'channel'], t('Channel')))
+
   // OLM operator properties
   addPropertyToList(
     mainDetails,
