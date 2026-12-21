@@ -70,7 +70,7 @@ export function ResourceLabels(props: {
                     props.attributesByType?.[type] ??
                     (type === 'git' ? ['gitPath', 'targetRevision'] : ['chart', 'targetRevision'])
                   return (
-                    <Fragment key={`${type}-${repo.pathname}-${repo.gitBranch}-${repo.gitPath}`}>
+                    <Fragment key={`${type}-${repo.pathName}-${repo.gitBranch}-${repo.gitPath}`}>
                       {index > 0 && (
                         <StackItem>
                           <Divider />
