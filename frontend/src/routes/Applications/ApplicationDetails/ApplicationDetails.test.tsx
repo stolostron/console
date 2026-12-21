@@ -1,6 +1,7 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
 import { MockedProvider } from '@apollo/client/testing'
+import { axe } from 'jest-axe'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { StateProvider } from '~/lib/state-provider'
@@ -140,7 +141,7 @@ describe('ApplicationSet details page', () => {
       },
     ]
 
-    render(
+    const { container } = render(
       <StateProvider
         initializeStore={(store) => {
           store.set(managedClustersState, mockManagedClusters)
@@ -158,5 +159,6 @@ describe('ApplicationSet details page', () => {
     )
 
     expect(await screen.findByText('Application not found!')).toBeInTheDocument()
+    expect(await axe(container)).toHaveNoViolations()
   })
 })
