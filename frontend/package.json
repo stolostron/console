@@ -211,7 +211,7 @@
     "ts-import-plugin": "2.0.0",
     "ts-jest": "^29.4.15",
     "tsconfig-paths": "4.2.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "v8-compile-cache": "2.4.0",
     "vm-browserify": "^1.1.2"
