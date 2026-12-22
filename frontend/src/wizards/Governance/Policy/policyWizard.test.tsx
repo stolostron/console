@@ -30,7 +30,7 @@ describe('ExistingTemplateName', () => {
   })
 })
 
-function TestPolicyWizard(props?: { yamlEditor?: () => ReactNode }) {
+function TestPolicyWizard(props?: { yamlEditor?: () => ReactNode; resources?: IResource[] }) {
   return (
     <StateProvider>
       <Router>
@@ -42,6 +42,7 @@ function TestPolicyWizard(props?: { yamlEditor?: () => ReactNode }) {
           clusters={mockManagedClusters}
           clusterSets={[mockClusterSet]}
           clusterSetBindings={[mockClusterSetBinding]}
+          resources={props?.resources}
           onSubmit={() => new Promise(() => {})}
           onCancel={() => {}}
           yamlEditor={props?.yamlEditor}
@@ -127,6 +128,72 @@ function TestPolicyWizardOperatorPolicy() {
 }
 
 describe('Policy wizard', () => {
+  test('namespace match expressions provide and restore a value input', async () => {
+    const { container } = render(<TestPolicyWizard />)
+
+    await clickElement(screen.getByRole('button', { name: 'Policy templates' }))
+    await clickElement(screen.getAllByRole('button', { name: 'Add policy template' })[0])
+    await clickElement(screen.getByText('Pod must exist'))
+    await clickElement(screen.getByText('Add expression'))
+
+    const valuesInput = () => container.querySelector('[id$="values-form-group"] input') as HTMLInputElement | null
+    await waitFor(() => expect(valuesInput()).toBeInTheDocument())
+
+    const labelInput = screen.getByRole('textbox', { name: 'Label' })
+    await typeElement(labelInput, 'environment')
+    await clickElement(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(screen.getByText('This is a required field.')).toBeInTheDocument())
+
+    await typeElement(valuesInput()!, 'production')
+    await typeElement(labelInput, '-updated')
+    expect(valuesInput()).toHaveValue('production')
+
+    await clickElement(screen.getByRole('button', { name: 'equals any of' }))
+    await clickElement(screen.getByRole('option', { name: 'exists' }))
+    expect(valuesInput()).toBeNull()
+
+    await typeElement(labelInput, '-while-existing')
+    await clickElement(screen.getByRole('button', { name: 'exists' }))
+    await clickElement(screen.getByRole('option', { name: 'does not equal any of' }))
+    await waitFor(() => expect(valuesInput()).toBeInTheDocument())
+    expect(valuesInput()).toHaveValue('')
+
+    await typeElement(valuesInput()!, 'production')
+    await clickElement(screen.getByRole('button', { name: 'does not equal any of' }))
+    await clickElement(screen.getByRole('option', { name: 'equals any of' }))
+    expect(valuesInput()).toHaveValue('production')
+  })
+
+  test('editing a value operator key initializes a missing values row', async () => {
+    const policy = JSON.parse(JSON.stringify(mockPolicy[0])) as Policy
+    policy.spec = {
+      ...policy.spec,
+      'policy-templates': [
+        {
+          objectDefinition: {
+            apiVersion: 'policy.open-cluster-management.io/v1',
+            kind: 'ConfigurationPolicy',
+            metadata: { name: 'policy-with-empty-expression' },
+            spec: {
+              namespaceSelector: {
+                matchExpressions: [{ key: '', operator: 'In', values: [] }],
+              },
+            },
+          },
+        },
+      ],
+    }
+
+    const { container } = render(<TestPolicyWizard resources={[policy as IResource]} />)
+    await clickElement(screen.getByRole('button', { name: 'Policy templates' }))
+
+    const valuesInput = () => container.querySelector('[id$="values-form-group"] input') as HTMLInputElement | null
+    expect(valuesInput()).toBeNull()
+    await typeElement(screen.getByRole('textbox', { name: 'Label' }), 'environment')
+    await waitFor(() => expect(valuesInput()).toBeInTheDocument())
+    expect(valuesInput()).toHaveValue('')
+  })
+
   test('can show correct cluster sets dropdown', async () => {
     nockIgnorePlacementDebug()
     const { container } = render(<TestPolicyWizard />)
@@ -146,6 +213,13 @@ describe('Policy wizard', () => {
     expect(screen.getByRole('button', { name: /Add cluster set/i })).not.toBeNull()
 
     expect(screen.getByRole('option', { name: /cluster-set-01/i })).not.toBeNull()
+
+    await clickElement(screen.getAllByRole('button', { name: /action/i })[0])
+    await clickElement(screen.getByPlaceholderText(/select the label/i))
+    await clickElement(screen.getByRole('option', { name: /cloud/i }))
+    await clickElement(screen.getByText('equals any of'))
+    await clickElement(screen.getByRole('option', { name: /does not equal any of/i }))
+    expect(screen.getByPlaceholderText(/select the values/i)).toBeInTheDocument()
   })
 
   test('can toggle cluster limit checkbox and set number of clusters', async () => {
