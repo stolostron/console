@@ -95,6 +95,7 @@
     "monaco-yaml": "^5.5.1",
     "parse-url": "^9.2.0",
     "react-error-boundary": "3.1.4",
+    "react-intl": "^10.2.2",
     "react-monaco-editor": "^0.51.0",
     "react-router": "^7.18.8",
     "screenfull": "^6.0.2",
