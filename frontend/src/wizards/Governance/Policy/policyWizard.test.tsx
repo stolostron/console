@@ -165,7 +165,7 @@ describe('Policy wizard', () => {
   })
 
   test('editing a value operator key initializes a missing values row', async () => {
-    const policy = JSON.parse(JSON.stringify(mockPolicy[0])) as IResource
+    const policy = JSON.parse(JSON.stringify(mockPolicy[0])) as Policy
     policy.spec = {
       ...policy.spec,
       'policy-templates': [
@@ -184,7 +184,7 @@ describe('Policy wizard', () => {
       ],
     }
 
-    const { container } = render(<TestPolicyWizard resources={[policy]} />)
+    const { container } = render(<TestPolicyWizard resources={[policy as IResource]} />)
     await clickElement(screen.getByRole('button', { name: 'Policy templates' }))
 
     const valuesInput = () => container.querySelector('[id$="values-form-group"] input') as HTMLInputElement | null
