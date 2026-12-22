@@ -34,7 +34,21 @@ export function MatchExpression(props: { labelValuesMap?: Record<string, string[
             label={t('Label')}
             path="key"
             required
-            onValueChange={(_value, item) => set(item as object, 'values', [''])}
+            onValueChange={(_value, item) => {
+              const expression = item as IExpression
+              switch (expression.operator) {
+                case 'Exists':
+                case 'DoesNotExist':
+                  set(item as object, 'values', undefined)
+                  break
+                case 'In':
+                case 'NotIn':
+                  if (!expression.values?.length) {
+                    set(item as object, 'values', [''])
+                  }
+                  break
+              }
+            }}
           />
         )}
       </div>
@@ -88,6 +102,11 @@ export function MatchExpression(props: { labelValuesMap?: Record<string, string[
           label={t('Values')}
           path="values"
           required
+          validation={(values: unknown) =>
+            Array.isArray(values) && values.some((value) => typeof value !== 'string' || value.trim() === '')
+              ? t('This is a required field.')
+              : undefined
+          }
           hidden={(labelSelector) => !['In', 'NotIn'].includes(labelSelector?.operator)}
         />
       )}
