@@ -117,7 +117,7 @@ export const syncSnoBridgeAvailability = (
 }
 
 /** Keep the unsupported-pair error on both cards. Clearing one side clears that message only. */
-const syncSnoBridgeException = (controlData = [], t = (message) => message) => {
+const syncSnoBridgeException = (controlData = [], t = (key) => key) => {
   const unsupported =
     !SNO_BRIDGE_SUPPORTED &&
     getControlByID(controlData, 'controlPlaneTopology')?.active === 'sno' &&
