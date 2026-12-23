@@ -32,6 +32,8 @@ kind: Cluster
 metadata:
   name: ${NESTED_CLUSTER_NAME}
   namespace: ${TENANT_NAMESPACE}
+  labels:
+    cluster.x-k8s.io/watch-filter: multicluster-engine
 spec:
   clusterNetwork:
     pods:

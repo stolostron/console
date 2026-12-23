@@ -2,6 +2,7 @@
 'use strict'
 
 import { ControlMode, parseYAML, reverseTemplate } from './source-utils'
+import { isControlHidden } from './controlPredicates'
 import get from 'lodash/get'
 import keyBy from 'lodash/keyBy'
 
@@ -207,8 +208,9 @@ const validateTableControl = (
 
 const validateControl = (control, controlData, templateObjectMap, templateExceptionMap, isFinalValidate, i18n) => {
   // if final validation before creating template, if this value is required, throw error
-  const { active, type, hidden, disabled, editing } = control
-  if (hidden === true || hidden === 'true' || (typeof hidden === 'function' && hidden()) || (disabled && !editing)) {
+  const { active, type, disabled, editing } = control
+  // Match ControlPanel / controlPredicates: functional hidden receives (control, controlData).
+  if (isControlHidden(control, controlData) || (disabled && !editing)) {
     return
   }
   const { exceptions, controlValidation } = templateExceptionMap['<<main>>']
@@ -256,7 +258,7 @@ const validateControl = (control, controlData, templateObjectMap, templateExcept
         validateCheckboxControl(control, templateObjectMap, templateExceptionMap, i18n)
         break
       case 'cards':
-        validateCardsControl(control)
+        validateCardsControl(control, controlData, templateObjectMap, i18n)
         break
       case 'singleselect':
         validateSingleSelectControl(control, templateObjectMap, templateExceptionMap, i18n)
@@ -422,18 +424,24 @@ const validateSingleSelectControl = (control, templateObjectMap, templateExcepti
   if (!active) {
     addExceptions(undefined, sourcePathMap, templateExceptionMap, templateObjectMap, controlId, ref, i18n)
   } else if (available.indexOf(active) === -1) {
-    control.exception = i18n('validation.bad.value', [active, get(control, 'available').join(', ')])
+    const notification = available.length > 0 ? control.validation?.notification : undefined
+    control.exception = notification || i18n('validation.bad.value', [active, available.join(', ')])
     addExceptions(control.exception, sourcePathMap, templateExceptionMap, templateObjectMap, controlId, ref, i18n)
   }
 }
 
-const validateCardsControl = (control) => {
+const validateCardsControl = (control, controlData, templateObjectMap, i18n) => {
   const {
     active,
-    validation: { required, notification },
+    validation: { required, notification, contextTester },
   } = control
   if (required && !active) {
     control.exception = notification
+  } else if (typeof contextTester === 'function') {
+    const exception = contextTester(active, controlData, templateObjectMap, i18n)
+    if (exception) {
+      control.exception = exception
+    }
   }
 }
 

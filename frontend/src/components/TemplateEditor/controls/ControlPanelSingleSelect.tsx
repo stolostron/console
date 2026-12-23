@@ -43,6 +43,12 @@ const ControlPanelSingleSelect = (props: {
 
   const onChange = useCallback(
     (value?: SelectOptionObject) => {
+      const options = control.available
+      // Typeahead can commit text that is not an option. Ignore it so the
+      // required message stays in place of a generic "must point to" error.
+      if (Array.isArray(options) && options.length > 0 && value && !options.includes(value)) {
+        return
+      }
       if (control.active !== value) {
         control.active = value
         handleChange()

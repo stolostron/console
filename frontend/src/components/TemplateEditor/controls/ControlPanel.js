@@ -12,6 +12,7 @@ import ControlPanelAccordion from './ControlPanelAccordion'
 import ControlPanelBoolean from './ControlPanelBoolean'
 import ControlPanelCards from './ControlPanelCards'
 import ControlPanelCheckbox from './ControlPanelCheckbox'
+import ControlPanelDisclosure from './ControlPanelDisclosure'
 import ControlPanelComboBox from './ControlPanelComboBox'
 import ControlPanelLabels from './ControlPanelLabels'
 import ControlPanelMultiSelect from './ControlPanelMultiSelect'
@@ -277,14 +278,31 @@ class ControlPanel extends React.Component {
       rowId = null
     }
 
+    const consumed = new Set()
     controlData.forEach((control, i) => {
+      if (consumed.has(i)) {
+        return
+      }
       const { id = `${control.type}-${i}`, type, formRow } = control
+      if (type === 'disclosure') {
+        flushRow()
+        const members = []
+        for (let next = i + 1; next < controlData.length && controlData[next].disclosure === id; next++) {
+          members.push(controlData[next])
+          consumed.add(next)
+        }
+        nodes.push(this.renderDisclosure(id, control, members, grpId))
+        return
+      }
       if (type === 'group') {
         flushRow()
         nodes.push(this.renderGroup(control, grpId))
         return
       }
       if (formRow) {
+        if (this.isHidden(control, this.props.controlData)) {
+          return
+        }
         if (rowId && rowId !== formRow) {
           flushRow()
         }
@@ -298,6 +316,20 @@ class ControlPanel extends React.Component {
     flushRow()
 
     return <React.Fragment>{nodes}</React.Fragment>
+  }
+
+  renderDisclosure(id, control, members, grpId) {
+    if (this.isHidden(control, this.props.controlData)) {
+      return null
+    }
+    const controlId = `${id}${grpId}`
+    return (
+      <ControlPanelDisclosure key={controlId} control={control} controlId={controlId} i18n={this.props.i18n}>
+        {members.map((member, index) =>
+          this.renderControlWithFetch(member.id || `${member.type}-${index}`, member.type, member, grpId)
+        )}
+      </ControlPanelDisclosure>
+    )
   }
 
   canDeleteGroup(control, inx) {
@@ -458,7 +490,7 @@ class ControlPanel extends React.Component {
     }
     const controlId = `${id}${grpId}`.replace('name', 'eman').replace('address', 'sserdda')
     control.controlId = controlId
-    if (!isLoaded && !['title', 'section', 'hidden'].includes(type)) {
+    if (!isLoaded && !['title', 'section', 'hidden', 'disclosure', 'link'].includes(type)) {
       return <ControlPanelSkeleton key={controlId} controlId={controlId} control={control} i18n={i18n} />
     }
     switch (type) {
@@ -621,6 +653,19 @@ class ControlPanel extends React.Component {
             handleChange={this.handleChange.bind(this, control)}
             i18n={i18n}
           />
+        )
+      case 'link':
+        return (
+          <Button
+            key={controlId}
+            variant="link"
+            isDanger={control.variant === 'danger'}
+            isInline
+            className="creation-view-disclosure__remove"
+            onClick={() => this.handleChange(control)}
+          >
+            {control.name}
+          </Button>
         )
       case 'custom':
         return (

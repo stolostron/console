@@ -4,7 +4,7 @@
 import React from 'react'
 import classNames from 'classnames'
 import PropTypes from 'prop-types'
-import { Badge, ExpandableSectionToggle, Flex, FlexItem, Popover } from '@patternfly/react-core'
+import { Badge, Button, ExpandableSectionToggle, Flex, FlexItem, Popover } from '@patternfly/react-core'
 import HelpIcon from '@patternfly/react-icons/dist/js/icons/help-icon'
 import get from 'lodash/get'
 
@@ -156,17 +156,17 @@ class ControlPanelAccordion extends React.Component {
 
     const helpPopover = !info && tooltip && (
       <Popover id={`${controlId}-label-help-popover`} bodyContent={tooltip}>
-        <button
+        <Button
           id={`${controlId}-label-help-button`}
+          variant="plain"
           aria-label="More info"
           onClick={(e) => {
             e.preventDefault()
             e.stopPropagation()
           }}
+          icon={<HelpIcon noVerticalAlign />}
           className="pf-v6-c-form__group-label-help"
-        >
-          <HelpIcon noVerticalAlign />
-        </button>
+        />
       </Popover>
     )
 

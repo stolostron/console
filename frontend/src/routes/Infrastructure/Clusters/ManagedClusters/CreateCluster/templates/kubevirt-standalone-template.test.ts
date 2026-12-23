@@ -68,18 +68,119 @@ describe('kubevirt-standalone-template', () => {
     expect(kinds).not.toContain('MachineDeployment')
 
     const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.upgradePolicy).toBe('Unrestricted')
     expect(oacp?.spec?.config?.cloudControllerManager?.enabled).toBe(false)
     expect(oacp?.spec?.config?.csiDriver?.enabled).toBe(false)
     expect(oacp?.spec?.replicas).toBe(1)
 
+    const cluster = docs.find((d) => d.kind === 'Cluster')
+    expect(cluster?.metadata?.labels?.['cluster.x-k8s.io/watch-filter']).toBe('multicluster-engine')
+
     const kvCluster = docs.find((d) => d.kind === 'KubevirtCluster')
     expect(kvCluster?.spec?.infraClusterSecretRef).toBeUndefined()
+    expect(kvCluster?.spec?.sshKeys).toEqual({ configRef: { name: 'demo-sno-ssh-keys' } })
+    expect(docs.some((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')).toBe(false)
+    const sshSecret = docs.find((d) => d.kind === 'Secret' && d.type === 'cluster.x-k8s.io/secret')
+    expect(sshSecret?.metadata?.name).toBe('demo-sno-ssh-keys')
+    expect(sshSecret?.stringData?.pub).toBe('ssh-rsa AAAAB3 demo')
 
     const machine = docs.find((d) => d.kind === 'KubevirtMachineTemplate')
-    expect(machine?.spec?.template?.spec?.virtualMachineTemplate?.spec?.template?.spec?.networks?.[0]).toEqual({
+    const vm = machine?.spec?.template?.spec?.virtualMachineTemplate?.spec?.template
+    expect(vm?.metadata?.annotations).toEqual({
+      'kubevirt.io/allow-pod-bridge-network-live-migration': '',
+    })
+    expect(vm?.spec?.evictionStrategy).toBe('LiveMigrateIfPossible')
+    expect(vm?.spec?.networks?.[0]).toEqual({
       name: 'default',
       pod: {},
     })
+    expect(oacp?.spec?.config?.apiVIPs).toBeUndefined()
+    expect(oacp?.spec?.config?.machineNetwork).toBeUndefined()
+  })
+
+  it('renders Multus and VIP fields for bridge networking', () => {
+    const yaml = template({
+      ...baseContext,
+      isBridgeNetworking: true,
+      apiVIP: '192.168.10.10',
+      ingressVIP: '192.168.10.11',
+      machineNetworkCidr: '192.168.10.0/24',
+      bridgeNetworkName: 'tenant/vlan',
+      enableCCM: true,
+      ovnMtu: '1300',
+      genevePort: '9880',
+      workerGroups: [
+        {
+          workerGroupName: 'workers',
+          workerReplicas: '1',
+          workerCores: '4',
+          workerMemory: '8',
+          workerDiskSize: '100',
+          workerStorageClass: 'ocs-storagecluster-ceph-rbd',
+        },
+      ],
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.config?.apiVIPs).toEqual(['192.168.10.10'])
+    expect(oacp?.spec?.config?.ingressVIPs).toEqual(['192.168.10.11'])
+    expect(oacp?.spec?.config?.machineNetwork).toEqual([{ cidr: '192.168.10.0/24' }])
+    expect(oacp?.spec?.config?.network?.ovnKubernetes).toBeUndefined()
+    expect(oacp?.spec?.config?.cloudControllerManager?.enabled).toBe(false)
+
+    const machines = docs.filter((d) => d.kind === 'KubevirtMachineTemplate')
+    expect(machines).toHaveLength(2)
+    for (const machine of machines) {
+      const vm = machine.spec?.template?.spec?.virtualMachineTemplate?.spec?.template
+      expect(vm?.metadata?.annotations).toBeUndefined()
+      expect(vm?.spec?.evictionStrategy).toBeUndefined()
+      expect(vm?.spec?.networks?.[0]).toEqual({
+        name: 'default',
+        multus: { networkName: 'tenant/vlan' },
+      })
+    }
+  })
+
+  it('omits the CAPK SSH secret when no public key is set', () => {
+    const yaml = template({
+      ...baseContext,
+      'ssh-publickey': '',
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    expect(docs.some((d) => d.kind === 'Secret' && d.type === 'cluster.x-k8s.io/secret')).toBe(false)
+    const kvCluster = docs.find((d) => d.kind === 'KubevirtCluster')
+    expect(kvCluster?.spec?.sshKeys).toBeUndefined()
+  })
+
+  it('emits OVN, load balancer, CSI, and an optional secondary NIC for pod networking', () => {
+    const yaml = template({
+      ...baseContext,
+      ovnMtu: '1300',
+      genevePort: '9880',
+      enableCCM: true,
+      enableCSI: true,
+      csiStorageClass: 'ocs-storagecluster-ceph-rbd',
+      secondaryNetworkName: 'storage-network',
+    })
+    const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
+    const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.config?.apiVIPs).toBeUndefined()
+    expect(oacp?.spec?.config?.network?.ovnKubernetes).toEqual({ mtu: 1300, genevePort: 9880 })
+    expect(oacp?.spec?.config?.cloudControllerManager?.enabled).toBe(true)
+    expect(oacp?.spec?.config?.csiDriver).toEqual({
+      enabled: true,
+      infraStorageClass: 'ocs-storagecluster-ceph-rbd',
+    })
+    const machine = docs.find((d) => d.kind === 'KubevirtMachineTemplate')
+    const spec = machine?.spec?.template?.spec?.virtualMachineTemplate?.spec?.template?.spec
+    expect(spec?.networks).toEqual([
+      { name: 'default', pod: {} },
+      { name: 'secondary', multus: { networkName: 'storage-network' } },
+    ])
+    expect(spec?.domain?.devices?.interfaces).toEqual([
+      { bridge: {}, name: 'default' },
+      { bridge: {}, name: 'secondary' },
+    ])
   })
 
   it('includes infra credentials and worker MachineDeployments when provided', () => {
@@ -101,7 +202,13 @@ describe('kubevirt-standalone-template', () => {
       ],
     })
     const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
-    expect(docs.some((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')).toBe(true)
+    const infraSecret = docs.find((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')
+    expect(infraSecret?.stringData?.namespace).toBe('kubevirt-vms')
+    const kvCluster = docs.find((d) => d.kind === 'KubevirtCluster')
+    expect(kvCluster?.spec?.infraClusterSecretRef).toEqual({
+      name: 'infra-cluster-credentials',
+      namespace: 'demo-sno',
+    })
     expect(docs.some((d) => d.kind === 'MachineDeployment')).toBe(true)
     expect(docs.some((d) => d.kind === 'OpenshiftAssistedConfigTemplate')).toBe(true)
 
@@ -126,19 +233,28 @@ describe('kubevirt-standalone-template', () => {
     }
   })
 
-  it('does not emit infra credentials when kubeconfig is set without externalInfraNamespace', () => {
+  it('emits infra credentials and infraClusterSecretRef without an external namespace', () => {
     const yaml = template({
       ...baseContext,
       kubeconfig: 'dummy-kubeconfig-contents',
     })
     const docs = jsyaml.loadAll(yaml).filter(Boolean) as Record<string, any>[]
-    expect(docs.some((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')).toBe(false)
+    const secret = docs.find((d) => d.kind === 'Secret' && d.metadata?.name === 'infra-cluster-credentials')
+    expect(secret?.stringData?.kubeconfig).toContain('dummy-kubeconfig-contents')
+    expect(secret?.stringData?.namespace).toBe('demo-sno')
+    const kvCluster = docs.find((d) => d.kind === 'KubevirtCluster')
+    expect(kvCluster?.spec?.infraClusterSecretRef).toEqual({
+      name: 'infra-cluster-credentials',
+      namespace: 'demo-sno',
+    })
   })
 
   it('quotes storage class names that YAML would otherwise coerce', () => {
     const yaml = template({
       ...baseContext,
       cpStorageClass: 'true',
+      enableCSI: true,
+      csiStorageClass: 'on',
       workerGroups: [
         {
           workerGroupName: 'workers',
@@ -160,6 +276,9 @@ describe('kubevirt-standalone-template', () => {
     expect(storageNames).toEqual(['true', '123'])
     expect(typeof storageNames[0]).toBe('string')
     expect(typeof storageNames[1]).toBe('string')
+    const oacp = docs.find((d) => d.kind === 'OpenshiftAssistedControlPlane')
+    expect(oacp?.spec?.config?.csiDriver?.infraStorageClass).toBe('on')
+    expect(typeof oacp?.spec?.config?.csiDriver?.infraStorageClass).toBe('string')
   })
 
   it('serializes multi-line SSH through generateSourceFromTemplate without deferred snippets', () => {
@@ -236,6 +355,12 @@ describe('kubevirt-standalone-template', () => {
     const oacp = parsed.OpenshiftAssistedControlPlane?.[0]?.$raw
     expect(oacp?.spec?.config?.sshAuthorizedKey).toBe(expectedMultiLine)
     expect(oacp?.spec?.openshiftAssistedConfigSpec?.sshAuthorizedKey).toBe(expectedMultiLine)
+    const sshSecret = parsed.Secret?.find((item) => item.$raw?.type === 'cluster.x-k8s.io/secret')?.$raw
+    expect(sshSecret?.metadata?.name).toBe('demo-sno-ssh-keys')
+    expect(sshSecret?.stringData?.pub).toBe(expectedMultiLine)
+    expect(parsed.KubevirtCluster?.[0]?.$raw?.spec?.sshKeys).toEqual({
+      configRef: { name: 'demo-sno-ssh-keys' },
+    })
 
     const workerOact = parsed.OpenshiftAssistedConfigTemplate?.[0]?.$raw
     expect(workerOact?.spec?.template?.spec?.sshAuthorizedKey).toBe(expectedMultiLine)

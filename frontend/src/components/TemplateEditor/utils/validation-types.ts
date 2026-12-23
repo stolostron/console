@@ -50,6 +50,30 @@ const IP_ADDRESS_TESTER: Tester = {
   },
 }
 
+const canonicalIp = (value: unknown) => {
+  if (typeof value !== 'string' || !value) {
+    return undefined
+  }
+  try {
+    return new Address6(value).canonicalForm()
+  } catch {
+    try {
+      return new Address4(value).correctForm()
+    } catch {
+      return undefined
+    }
+  }
+}
+
+const sameIpAddress = (left: unknown, right: unknown) => {
+  if (left === right) {
+    return true
+  }
+  const leftAddress = canonicalIp(left)
+  const rightAddress = canonicalIp(right)
+  return Boolean(leftAddress && rightAddress && leftAddress === rightAddress)
+}
+
 export const getIPValidator = (
   options: {
     /** CIDR field to validate against */
@@ -91,7 +115,10 @@ export const getIPValidator = (
         const controlsWithSameValue = differentFrom
           .map((id) => getControlByID(controlData, id))
           .filter((control) => {
-            return control && (control.active === active || control.active?.multitextEntries?.includes(active))
+            const entries = control?.active?.multitextEntries
+            const matchesEntry =
+              Array.isArray(entries) && entries.some((entry: unknown) => sameIpAddress(entry, active))
+            return control && (sameIpAddress(control.active, active) || matchesEntry)
           })
         if (controlsWithSameValue.length) {
           return t('creation.ocp.cluster.duplicate.ip.address', {

@@ -33,13 +33,16 @@ describe('stampClusterSecretLabels', () => {
     expect(resource.metadata?.labels).toEqual({
       'cluster.open-cluster-management.io/backup': 'cluster',
     })
-    expect(resource.metadata?.annotations).toEqual({ note: 'keep' })
+    expect(resource.metadata?.annotations).toEqual({
+      [USER_DEFINED_PULL_SECRET_ANNOTATION]: 'true',
+      note: 'keep',
+    })
   })
 
-  it('drops the user-defined annotation when it is the only annotation', () => {
+  it('keeps the user-defined annotation so a clone can still classify the secret', () => {
     const resource = secret('cluster-pull', { [USER_DEFINED_PULL_SECRET_ANNOTATION]: 'true' })
     stampClusterSecretLabels(resource, connection)
-    expect(resource.metadata?.annotations).toBeUndefined()
+    expect(resource.metadata?.annotations).toEqual({ [USER_DEFINED_PULL_SECRET_ANNOTATION]: 'true' })
     expect(resource.metadata?.labels?.['cluster.open-cluster-management.io/copiedFromSecretName']).toBeUndefined()
   })
 
@@ -52,10 +55,10 @@ describe('stampClusterSecretLabels', () => {
     expect(tower.metadata?.labels).toEqual({ 'cluster.open-cluster-management.io/backup': 'cluster' })
   })
 
-  it('still removes the user-defined marker when the name matches an exclusion', () => {
+  it('keeps the user-defined annotation when the name matches an exclusion', () => {
     const resource = secret('demo-install-config', { [USER_DEFINED_PULL_SECRET_ANNOTATION]: 'true' })
     stampClusterSecretLabels(resource, connection)
-    expect(resource.metadata?.annotations).toBeUndefined()
+    expect(resource.metadata?.annotations).toEqual({ [USER_DEFINED_PULL_SECRET_ANNOTATION]: 'true' })
     expect(resource.metadata?.labels).toEqual({
       'cluster.open-cluster-management.io/backup': 'cluster',
     })
