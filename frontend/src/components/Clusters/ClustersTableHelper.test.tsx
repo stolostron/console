@@ -30,6 +30,7 @@ import {
   useClusterNameColumn,
   useClusterNodesColumn,
   useClusterProviderColumn,
+  useClusterRegionColumn,
   useClusterSetColumn,
   useClusterStatusColumn,
   useFilters,
@@ -434,6 +435,30 @@ describe('ClustersTableHelper', () => {
       expect(screen.getByText('-')).toBeInTheDocument()
     })
 
+    it('should render cluster region column', () => {
+      const column = useClusterRegionColumn()
+      renderWithProviders(<TestColumnComponent column={column} cluster={{ ...mockCluster, region: 'us-east-1' }} />)
+
+      expect(screen.getByText('us-east-1')).toBeInTheDocument()
+    })
+
+    it('should render cluster region column with dash when no region', () => {
+      const column = useClusterRegionColumn()
+      renderWithProviders(<TestColumnComponent column={column} cluster={{ ...mockCluster, region: undefined }} />)
+
+      expect(screen.getByText('-')).toBeInTheDocument()
+    })
+
+    // Region is opt-in: the maintainer asked that it not be shown by default
+    it('should hide the region column by default and keep a stable id for column management', () => {
+      const column = useClusterRegionColumn()
+      expect(column.isDefault).toBe(false)
+      expect(column.isFirstVisitChecked).toBeFalsy()
+      expect(column.id).toBe('region')
+      expect(column.sort).toBe('region')
+      expect(column.search).toBe('region')
+    })
+
     it('should render cluster nodes column', () => {
       const column = useClusterNodesColumn()
       renderWithProviders(<TestColumnComponent column={column} cluster={mockCluster} />)
@@ -552,6 +577,12 @@ describe('ClustersTableHelper', () => {
       expect(result).toContain('danger: 0')
       expect(result).toContain('in progress: 0')
       expect(result).toContain('unknown: 0')
+    })
+
+    it('should export cluster region, or a dash when unknown', () => {
+      const column = useClusterRegionColumn()
+      expect(column.exportContent?.({ ...mockCluster, region: 'eastus' }, '')).toBe('eastus')
+      expect(column.exportContent?.({ ...mockCluster, region: undefined }, '')).toBe('-')
     })
 
     it('should export cluster created date correctly', () => {

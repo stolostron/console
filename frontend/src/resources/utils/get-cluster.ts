@@ -249,6 +249,7 @@ export type Cluster = {
   status: ClusterStatus
   statusMessage?: string
   provider?: Provider
+  region?: string
   distribution?: DistributionInfo
   acmDistribution?: ACMDistributionInfo
   microshiftDistribution?: MicroshiftDistributionInfo
@@ -577,6 +578,7 @@ export function getCluster({
       agentClusterInstall,
       discoveredCluster,
     }),
+    region: getRegion(managedCluster, managedClusterInfo, clusterDeployment),
     distribution: getDistributionInfo(managedClusterInfo, managedCluster, clusterDeployment, clusterCurator),
     acmDistribution,
     microshiftDistribution: getMicroshiftDistributionInfo(managedCluster),
@@ -682,6 +684,30 @@ function getHostedClusterProvider(hostedCluster: HostedClusterK8sResource) {
     default:
       return Provider.hypershift
   }
+}
+
+/**
+ * Region from data already on the cluster: the `region` label, then the region cluster claim,
+ * then the ClusterDeployment platform spec.
+ */
+export function getRegion(
+  managedCluster?: ManagedCluster,
+  managedClusterInfo?: ManagedClusterInfo,
+  clusterDeployment?: ClusterDeployment
+): string | undefined {
+  const labels = managedCluster?.metadata.labels ?? managedClusterInfo?.metadata.labels
+  const regionClaim = managedCluster?.status?.clusterClaims?.find(
+    (claim) => claim.name === 'region.open-cluster-management.io'
+  )
+  const platform = clusterDeployment?.spec?.platform
+  return (
+    labels?.['region'] ||
+    regionClaim?.value ||
+    platform?.aws?.region ||
+    platform?.gcp?.region ||
+    platform?.azure?.region ||
+    undefined
+  )
 }
 
 export function getProvider({
