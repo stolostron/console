@@ -7,7 +7,14 @@ import { cloneDeep, get, keyBy } from 'lodash'
 import 'monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution.js'
 import 'monaco-editor/esm/vs/editor/editor.all.js'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { AcmErrorBoundary, AcmPage, AcmPageContent, AcmPageHeader, Provider } from '../../../../../ui-components'
+import {
+  AcmErrorBoundary,
+  AcmLoadingPage,
+  AcmPage,
+  AcmPageContent,
+  AcmPageHeader,
+  Provider,
+} from '../../../../../ui-components'
 // include monaco editor
 import MonacoEditor from 'react-monaco-editor'
 import { generatePath, useNavigate } from 'react-router'
@@ -198,11 +205,9 @@ export default function CreateCluster(props: { infrastructureType: ClusterInfras
         }
         setSelectedConnection(providerConnections.find((provider) => control.active === provider.metadata.name))
       } else if (control.id === 'kubevirt-operator-alert') {
-        // the OpenShift Virtualization operator is only needed on the hub when the
-        // selected credential does not delegate to an external infrastructure cluster
-        const usesExternalInfrastructure = !!(
-          selectedConnection?.stringData?.kubeconfig || selectedConnection?.stringData?.externalInfraNamespace
-        )
+        // A kubeconfig can serve load balancer integration and persistent storage while VMs stay on the hub.
+        // The operator is required on the hub unless the credential places VMs in an external infrastructure namespace.
+        const usesExternalInfrastructure = !!selectedConnection?.stringData?.externalInfraNamespace
         control.hidden = isKubevirtEnabled || usesExternalInfrastructure
       }
     },
@@ -637,7 +642,14 @@ export default function CreateCluster(props: { infrastructureType: ClusterInfras
       break
     case KubeVirtInfrastructureType.Standalone:
       template = Handlebars.compile(kubevirtStandaloneTemplate)
-      controlData = getControlDataKubeVirtStandalone(t, handleModalToggle, <Warning />, localCluster, isACMAvailable)
+      controlData = getControlDataKubeVirtStandalone(
+        t,
+        handleModalToggle,
+        <Warning />,
+        localCluster,
+        isACMAvailable,
+        mustJoinClusterSet
+      )
       breadcrumbs.push(controlPlaneBreadCrumbKubeVirt)
       wizardTitle = t('Control plane type - {{hcType}}', {
         hcType: t('OpenShift Virtualization - standalone'),
@@ -647,35 +659,44 @@ export default function CreateCluster(props: { infrastructureType: ClusterInfras
 
   breadcrumbs.push({ text: t('page.header.create-cluster'), to: NavigationPath.emptyPath })
 
-  // cluster set dropdown won't update without this
+  const createClusterHeader = (
+    <AcmPageHeader
+      title={t('page.header.create-cluster')}
+      titleTooltip={
+        <>
+          {t('page.header.create-cluster.tooltip')}
+          <a
+            href={DOC_LINKS.CREATE_CLUSTER}
+            target="_blank"
+            rel="noreferrer"
+            style={{ display: 'block', marginTop: '4px' }}
+          >
+            {t('learn.more')}
+          </a>
+        </>
+      }
+      breadcrumb={breadcrumbs}
+      switches={switches}
+      actions={portals}
+    />
+  )
+
+  // Wait for cluster-set RBAC before mounting the wizard so Cluster set
+  // required/placement is correct on first paint (Standalone moves the field).
   if (canJoinClusterSets === undefined || mustJoinClusterSet === undefined) {
-    return null
+    return (
+      <AcmPage header={createClusterHeader}>
+        <AcmPageContent id="create-cluster">
+          <PageSection hasBodyWrapper={false} isFilled>
+            <AcmLoadingPage />
+          </PageSection>
+        </AcmPageContent>
+      </AcmPage>
+    )
   }
 
   return (
-    <AcmPage
-      header={
-        <AcmPageHeader
-          title={t('page.header.create-cluster')}
-          titleTooltip={
-            <>
-              {t('page.header.create-cluster.tooltip')}
-              <a
-                href={DOC_LINKS.CREATE_CLUSTER}
-                target="_blank"
-                rel="noreferrer"
-                style={{ display: 'block', marginTop: '4px' }}
-              >
-                {t('learn.more')}
-              </a>
-            </>
-          }
-          breadcrumb={breadcrumbs}
-          switches={switches}
-          actions={portals}
-        />
-      }
-    >
+    <AcmPage header={createClusterHeader}>
       <AcmErrorBoundary>
         <AcmPageContent id="create-cluster">
           <PageSection hasBodyWrapper={false} isFilled type="wizard">

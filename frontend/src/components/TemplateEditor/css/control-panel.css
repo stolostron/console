@@ -697,6 +697,58 @@
 .creation-view-form-row .pf-v6-c-form__group {
   margin-block-end: var(--pf-t--global--spacer--lg);
 }
+/* Keep inputs on one line when only one field in the row has a help icon. */
+.creation-view-form-row .pf-v6-c-form__group-label {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--pf-t--global--font--size--body--sm) * var(--pf-t--global--font--line-height--body));
+}
+.creation-view-form-row .pf-v6-c-form__group-label-help.pf-v6-c-button {
+  --pf-v6-c-button--PaddingBlockStart: 0;
+  --pf-v6-c-button--PaddingBlockEnd: 0;
+  padding-block: 0;
+  min-height: 1lh;
+  height: 1lh;
+}
+
+.creation-view-controls-switch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: var(--pf-t--global--spacer--md);
+}
+.creation-view-controls-switch__title {
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+  margin-bottom: var(--pf-t--global--spacer--xs);
+}
+.creation-view-disclosure {
+  margin-block: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
+}
+.creation-view-disclosure__title {
+  font-size: var(--pf-t--global--font--size--body--default);
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+.creation-view-disclosure__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pf-t--global--spacer--xs);
+  margin-top: var(--pf-t--global--spacer--xs);
+}
+.creation-view-disclosure__body.collapsed {
+  display: none;
+}
+.creation-view-disclosure__remove {
+  align-self: flex-start;
+  padding: 0;
+  line-height: var(--pf-t--global--font--line-height--body);
+  margin-left: var(--pf-t--global--spacer--xs);
+}
+
+#secondaryNetworkDisclosure-content {
+  .creation-view-controls-combobox {
+    padding-bottom: var(--pf-t--global--spacer--xs);
+  }
+}
 
 .creation-view-size-summary-block {
   margin: 0;

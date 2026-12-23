@@ -4587,7 +4587,8 @@ describe('CreateCluster KubeVirt operator alert', () => {
     },
   } as unknown as Secret
 
-  const Component = (props: { secret: Secret }) => {
+  const Component = (props: { secret: Secret; infrastructureType?: string }) => {
+    const infrastructureType = props.infrastructureType ?? 'kubevirt'
     return (
       <StateProvider
         initializeStore={(store) => {
@@ -4647,7 +4648,9 @@ describe('CreateCluster KubeVirt operator alert', () => {
           store.set(subscriptionOperatorsState, [])
         }}
       >
-        <MemoryRouter initialEntries={[`${NavigationPath.createCluster}?${CLUSTER_INFRA_TYPE_PARAM}=kubevirt`]}>
+        <MemoryRouter
+          initialEntries={[`${NavigationPath.createCluster}?${CLUSTER_INFRA_TYPE_PARAM}=${infrastructureType}`]}
+        >
           <Routes>
             <Route path={NavigationPath.createCluster} element={<CreateClusterPage />} />
           </Routes>
@@ -4680,6 +4683,82 @@ describe('CreateCluster KubeVirt operator alert', () => {
         'OpenShift Virtualization operator is required to create a cluster when not using external infrastructure.'
       )
     ).not.toBeInTheDocument()
+  })
+
+  test('shows the operator alert for a hosted credential that has a kubeconfig and no external namespace', async () => {
+    const kubevirtSecretWithKubeconfigOnly = {
+      ...kubevirtSecretWithExternalInfra,
+      metadata: {
+        ...kubevirtSecretWithExternalInfra.metadata,
+        name: 'kubevirt-kubeconfig-only',
+      },
+      stringData: {
+        pullSecret: kubevirtSecretWithExternalInfra.stringData?.pullSecret,
+        'ssh-publickey': kubevirtSecretWithExternalInfra.stringData?.['ssh-publickey'],
+        kubeconfig,
+      },
+    } as unknown as Secret
+    const initialNocks = [
+      nockList(clusterImageSetKubervirt as IResource, [clusterImageSetKubervirt] as IResource[]),
+      nockList(storageClass as IResource, [storageClass] as IResource[]),
+    ]
+    render(<Component secret={kubevirtSecretWithKubeconfigOnly} />)
+
+    await waitForNocks(initialNocks)
+    await waitForText('Cluster details', true)
+
+    await waitForText('Operator required')
+  })
+
+  test('shows the standalone operator alert when the credential has a kubeconfig and VMs stay on the hub', async () => {
+    const kubevirtSecretWithKubeconfigOnly = {
+      ...kubevirtSecretWithExternalInfra,
+      metadata: {
+        ...kubevirtSecretWithExternalInfra.metadata,
+        name: 'kubevirt-standalone-kubeconfig-only',
+      },
+      stringData: {
+        pullSecret: kubevirtSecretWithExternalInfra.stringData?.pullSecret,
+        'ssh-publickey': kubevirtSecretWithExternalInfra.stringData?.['ssh-publickey'],
+        kubeconfig,
+      },
+    } as unknown as Secret
+    const initialNocks = [
+      nockList(clusterImageSetKubervirt as IResource, [clusterImageSetKubervirt] as IResource[]),
+      nockList(storageClass as IResource, [storageClass] as IResource[]),
+      nockList(storageClass as IResource, [storageClass] as IResource[]),
+      nockList({ apiVersion: 'storage.k8s.io/v1', kind: 'storageclass' }, [storageClass] as IResource[]),
+      nockList({ apiVersion: 'k8s.cni.cncf.io/v1', kind: 'NetworkAttachmentDefinition' }, []),
+      nockList({ apiVersion: 'k8s.cni.cncf.io/v1', kind: 'NetworkAttachmentDefinition' }, []),
+    ]
+    render(<Component secret={kubevirtSecretWithKubeconfigOnly} infrastructureType="kubevirt-standalone" />)
+
+    await waitForNocks(initialNocks)
+    await waitForText('Cluster details', true)
+
+    await waitForText('Operator required')
+    expect(
+      screen.getByText(
+        'OpenShift Virtualization operator is required to create a cluster when not using external infrastructure.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  test('hides the standalone operator alert when the credential places VMs in an external namespace', async () => {
+    const initialNocks = [
+      nockList(clusterImageSetKubervirt as IResource, [clusterImageSetKubervirt] as IResource[]),
+      nockList(storageClass as IResource, [storageClass] as IResource[]),
+      nockList(storageClass as IResource, [storageClass] as IResource[]),
+      nockList({ apiVersion: 'storage.k8s.io/v1', kind: 'storageclass' }, [storageClass] as IResource[]),
+      nockList({ apiVersion: 'k8s.cni.cncf.io/v1', kind: 'NetworkAttachmentDefinition' }, []),
+      nockList({ apiVersion: 'k8s.cni.cncf.io/v1', kind: 'NetworkAttachmentDefinition' }, []),
+    ]
+    render(<Component secret={kubevirtSecretWithExternalInfra} infrastructureType="kubevirt-standalone" />)
+
+    await waitForNocks(initialNocks)
+    await waitForText('Cluster details', true)
+
+    await waitForNotText('Operator required')
   })
 
   test('shows the operator alert with the external infrastructure exception text when the selected credential does not use external infrastructure', async () => {

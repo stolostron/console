@@ -188,9 +188,7 @@ export function CredentialsForm(
   )
 
   // External Infrastructure
-  const [isExternalInfra, setIsExternalInfra] = useState(
-    () => !!(providerConnection?.stringData?.kubeconfig ?? providerConnection?.stringData?.externalInfraNamespace)
-  )
+  const [isExternalInfra, setIsExternalInfra] = useState(() => !!providerConnection?.stringData?.externalInfraNamespace)
   const [kubeconfig, setKubeconfig] = useState(() => providerConnection?.stringData?.kubeconfig ?? '')
   const [externalInfraNamespace, setExternalInfraNamespace] = useState(
     () => providerConnection?.stringData?.externalInfraNamespace ?? ''
@@ -481,8 +479,10 @@ export function CredentialsForm(
       case Provider.kubevirt:
         stringData.pullSecret = pullSecret
         stringData['ssh-publickey'] = sshPublickey
-        if (isExternalInfra) {
+        if (kubeconfig) {
           stringData.kubeconfig = kubeconfig
+        }
+        if (isExternalInfra) {
           stringData.externalInfraNamespace = externalInfraNamespace
         }
         break
@@ -1305,13 +1305,13 @@ export function CredentialsForm(
                   type: 'TextArea',
                   label: t('Kubeconfig'),
                   labelHelp: t(
-                    'Provide a kubeconfig that grants access to an external infrastructure cluster running OpenShift Virtualization.'
+                    'Kubeconfig for the infrastructure cluster. Tenant load balancer integration and persistent storage use it to reach that cluster, including when virtual machines stay on the hub. Required when virtual machines are placed on an external infrastructure cluster.'
                   ),
                   placeholder: t('Copy and paste your kubeconfig content'),
                   value: kubeconfig,
-                  isHidden: credentialsType !== Provider.kubevirt || !isExternalInfra,
+                  isHidden: credentialsType !== Provider.kubevirt,
                   onChange: setKubeconfig,
-                  isRequired: true,
+                  isRequired: isExternalInfra,
                   isSecret: true,
                   validation: validateKubeconfig,
                 },
