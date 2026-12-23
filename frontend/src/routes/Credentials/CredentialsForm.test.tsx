@@ -671,6 +671,49 @@ describe('add credentials page', () => {
     await waitForNock(createNock)
   })
 
+  it('should create kubevirt credentials with a kubeconfig and no external infrastructure', async () => {
+    render(<Component credentialsType={Provider.kubevirt} />)
+    const mockKubeconfig = `
+clusters:
+- name: 'mock-cluster'
+  cluster:
+    server: 'https://mock-server:6443'
+    certificate-authority-data: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg=='
+contexts:
+- name: 'mock-context'
+  context:
+    cluster: 'mock-cluster'
+    user: 'mock-user'
+    namespace: 'mock-namespace'
+users:
+- name: 'mock-user'
+  user:
+    client-certificate-data: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg=='
+    client-key-data: 'LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQo='
+current-context: 'mock-context'
+`
+    const providerConnection = createProviderConnection('kubevirt', {
+      pullSecret: '{"pull":"secret"}\n',
+      'ssh-publickey': 'ssh-rsa AAAAB1 fakeemail@redhat.com\n',
+      kubeconfig: mockKubeconfig,
+    })
+
+    await typeByTestId('credentialsName', providerConnection.metadata.name!)
+    await selectByText('Select a namespace for the credential', providerConnection.metadata.namespace!)
+    await clickByText('Next')
+
+    await typeByTestId('kubeconfig', providerConnection.stringData?.kubeconfig ?? '')
+    await clickByText('Next')
+
+    await typeByTestId('pullSecret', providerConnection.stringData?.pullSecret!)
+    await typeByTestId('ssh-publickey', providerConnection.stringData?.['ssh-publickey']!)
+    await clickByText('Next')
+
+    const createNock = nockCreate({ ...providerConnection })
+    await clickByText('Add')
+    await waitForNock(createNock)
+  })
+
   it('should create kubevirt (Red Hat Virtualization) credentials with external infra', async () => {
     render(<Component credentialsType={Provider.kubevirt} />)
 

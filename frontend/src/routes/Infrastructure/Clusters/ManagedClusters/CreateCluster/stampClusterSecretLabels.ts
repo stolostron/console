@@ -8,8 +8,8 @@ export const USER_DEFINED_PULL_SECRET_ANNOTATION = 'cluster.open-cluster-managem
 
 /**
  * Backup label on every Secret. copiedFrom* only when the secret was copied from the selected credential.
- * A user-entered pull secret carries USER_DEFINED_PULL_SECRET_ANNOTATION from the template; that marker is
- * removed before create so the stored Secret is not attributed to the infrastructure credential.
+ * A user-entered pull secret carries USER_DEFINED_PULL_SECRET_ANNOTATION from the template. Leave that
+ * annotation in place so a later clone still classifies the secret. createCluster removes it from the payload.
  */
 export const stampClusterSecretLabels = (resource: IResource, selectedConnection?: ProviderConnection) => {
   if (resource.kind !== 'Secret') {
@@ -17,15 +17,8 @@ export const stampClusterSecretLabels = (resource: IResource, selectedConnection
   }
   set(resource, 'metadata.labels["cluster.open-cluster-management.io/backup"]', 'cluster')
 
-  // Strip the create-time marker before name exclusions so a matching name cannot leave it behind.
   const annotations = resource.metadata?.annotations
   const isUserDefined = annotations != null && String(annotations[USER_DEFINED_PULL_SECRET_ANNOTATION]) === 'true'
-  if (isUserDefined && annotations) {
-    delete annotations[USER_DEFINED_PULL_SECRET_ANNOTATION]
-    if (Object.keys(annotations).length === 0) {
-      delete resource.metadata?.annotations
-    }
-  }
 
   const resourceName = resource.metadata?.name
   // install-config is not copied; toweraccess secrets already include these labels

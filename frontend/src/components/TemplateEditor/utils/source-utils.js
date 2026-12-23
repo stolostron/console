@@ -60,7 +60,7 @@ export function reverseTemplate(controlData, templateObject, activeTabId) {
         }
       })
     } else if (typeof reverse === 'function') {
-      reverse(control, templateObject, activeTabId)
+      reverse(control, templateObject, activeTabId, controlData)
     }
   }
   controlData.forEach((control) => {

@@ -3,8 +3,12 @@
 'use strict'
 import {
   differentiateCuratorSecrets,
+  reverseBridgeNetworkName,
+  reverseEnableCCM,
   reverseKubeVirtMachineStorageClass,
   reverseMultitext,
+  reverseNetworkingMode,
+  reverseSecondaryNetworkName,
   secretName,
   setAvailableStorageClasses,
   toK8sDnsLabel,
@@ -443,5 +447,31 @@ describe('yamlDoubleQuoted', () => {
   it('emits a single-line JSON string and trims trailing whitespace', () => {
     expect(yamlDoubleQuoted('ssh-rsa AAAAB3 key\n')).toBe('"ssh-rsa AAAAB3 key"')
     expect(yamlDoubleQuoted('line1\nline2', {})).toBe('"line1\\nline2"')
+    expect(yamlDoubleQuoted(null)).toBe('""')
+  })
+})
+
+describe('networking reverse helpers', () => {
+  it('leaves bridge and secondary names alone when the control-plane networks are missing', () => {
+    const bridge = { active: 'keep-bridge' }
+    const secondary = { active: 'keep-secondary' }
+    const empty = {}
+
+    expect(reverseBridgeNetworkName(bridge, empty)).toBe(bridge)
+    expect(bridge.active).toBe('keep-bridge')
+    expect(reverseSecondaryNetworkName(secondary, empty)).toBe(secondary)
+    expect(secondary.active).toBe('keep-secondary')
+  })
+
+  it('selects pod mode and leaves CCM alone when API VIPs are absent or bridge YAML is present', () => {
+    const mode = { active: 'bridge' }
+    reverseNetworkingMode(mode, {})
+    expect(mode.active).toBe('pod')
+
+    const ccm = { active: false }
+    reverseEnableCCM(ccm, {
+      OpenshiftAssistedControlPlane: [{ $raw: { spec: { config: { apiVIPs: ['10.0.0.1'] } } } }],
+    })
+    expect(ccm.active).toBe(false)
   })
 })
