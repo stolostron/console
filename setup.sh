@@ -48,11 +48,27 @@ echo TOKEN=$SA_TOKEN >> ./backend/.env
 echo CA_CERT=$CA_CERT >> ./backend/.env
 echo SERVICE_CA_CERT=$SERVICE_CA_CERT >> ./backend/.env
 
-# Look up or create service account token secret for openshift-console console ServiceAccount
+# Ensure a service account token secret named off-cluster-token exists for the
+# openshift-console console ServiceAccount. start-ocp-console.sh extracts a
+# secret with this exact name, so a differently named token secret (e.g.
+# console-token-xxxxx) must not satisfy this lookup. See ACM-53406.
 CONSOLE_SA="console"
-CONSOLE_SA_SECRET=$(oc get secrets -n openshift-console -o json | jq -r "[.items[] | select(.metadata.annotations[\"kubernetes.io/service-account.name\"] == \"$CONSOLE_SA\" and .type == \"kubernetes.io/service-account-token\")][0].metadata.name // \"\"")
+if ! CONSOLE_SA_SECRETS_JSON=$(oc get secrets -n openshift-console -o json); then
+  echo "Failed to list secrets in openshift-console; aborting before the off-cluster-token secret is recreated." >&2
+  exit 1
+fi
+if ! CONSOLE_SA_SECRET=$(printf '%s' "$CONSOLE_SA_SECRETS_JSON" | jq -r "[.items[] | select(.metadata.name == \"off-cluster-token\" and .metadata.annotations[\"kubernetes.io/service-account.name\"] == \"$CONSOLE_SA\" and .type == \"kubernetes.io/service-account-token\")][0].metadata.name // \"\""); then
+  echo "Failed to parse secrets in openshift-console; aborting before the off-cluster-token secret is recreated." >&2
+  exit 1
+fi
 if [[ -z "$CONSOLE_SA_SECRET" ]]; then
-  oc apply -f - << EOF
+  # Remove any stale off-cluster-token secret with the wrong type or annotation,
+  # since Secret type is immutable and oc apply would fail on the mismatch.
+  if ! oc delete secret off-cluster-token -n openshift-console --ignore-not-found; then
+    echo "Failed to delete the stale off-cluster-token secret in openshift-console." >&2
+    exit 1
+  fi
+  if ! oc apply -f - << EOF
 apiVersion: v1
 kind: Secret
 metadata:
@@ -62,6 +78,10 @@ metadata:
     kubernetes.io/service-account.name: $CONSOLE_SA 
 type: kubernetes.io/service-account-token 
 EOF
+  then
+    echo "Failed to create the off-cluster-token secret in openshift-console." >&2
+    exit 1
+  fi
   CONSOLE_SA_SECRET="off-cluster-token"
 fi
 
