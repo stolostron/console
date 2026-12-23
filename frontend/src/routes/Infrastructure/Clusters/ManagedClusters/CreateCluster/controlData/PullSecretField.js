@@ -33,14 +33,32 @@ const PULL_SECRET_NOT_SELECTED = 'Not selected'
 const PULL_SECRET_FROM_CREDENTIAL = 'From {{name}}'
 const PULL_SECRET_MISSING = 'This credential has no pull secret.'
 
-/** Secret name the standalone template writes for an external infrastructure kubeconfig. */
+/** Secret name the standalone template writes when the credential includes a kubeconfig. */
 const INFRA_CREDENTIAL_SECRET_NAME = 'infra-cluster-credentials'
 
-/** True when the template also writes infra-cluster-credentials in the cluster namespace. */
+/** True when the template writes infra-cluster-credentials in the cluster namespace. */
 const emitsInfraCredentialSecret = (controlData = []) => {
   const connection = getControlByID(controlData, 'connection')
   const replacements = connection?.availableMap?.[connection.active]?.replacements
-  return Boolean(replacements?.kubeconfig && replacements?.externalInfraNamespace)
+  return Boolean(replacements?.kubeconfig)
+}
+
+/** CAPK SSH secret name written when the credential includes a public key. */
+const sshKeySecretName = (controlData = []) => {
+  const key = getControlByID(controlData, 'ssh-publickey')?.active
+  if (typeof key !== 'string' || !key.trim()) {
+    return ''
+  }
+  const clusterName = String(getControlByID(controlData, 'clusterName')?.active || '').trim()
+  return clusterName ? `${clusterName}-ssh-keys` : ''
+}
+
+const pullSecretNameIsReserved = (name, controlData = []) => {
+  if (emitsInfraCredentialSecret(controlData) && name === INFRA_CREDENTIAL_SECRET_NAME) {
+    return true
+  }
+  const sshName = sshKeySecretName(controlData)
+  return Boolean(sshName) && name === sshName
 }
 
 const credentialPullSecret = (controlData = []) => {
@@ -101,7 +119,7 @@ export const pullSecretError = (control, t, controlData = []) => {
     if (!PULL_SECRET_DNS_LABEL.test(name)) {
       return t('Use lowercase letters, numbers, or hyphens for the secret name.')
     }
-    if (emitsInfraCredentialSecret(controlData) && name === INFRA_CREDENTIAL_SECRET_NAME) {
+    if (pullSecretNameIsReserved(name, controlData)) {
       return t('Secret name "{{name}}" is reserved.', { name })
     }
     const draftJson = String(control.newPullSecretJson ?? '')
@@ -240,9 +258,7 @@ const PullSecretField = ({ control, controlData, handleChange, i18n }) => {
   const nameInvalid =
     showError &&
     activeSource === 'new' &&
-    (!trimmedName ||
-      !PULL_SECRET_DNS_LABEL.test(trimmedName) ||
-      (emitsInfraCredentialSecret(controlData) && trimmedName === INFRA_CREDENTIAL_SECRET_NAME))
+    (!trimmedName || !PULL_SECRET_DNS_LABEL.test(trimmedName) || pullSecretNameIsReserved(trimmedName, controlData))
   const jsonInvalid = showError && activeSource === 'new' && !nameInvalid
 
   const commit = (next) => {

@@ -1,5 +1,6 @@
 /* Copyright Contributors to the Open Cluster Management project */
 
+import { cloneDeep } from 'lodash'
 import {
   ClusterDeploymentApiVersion,
   ClusterDeploymentKind,
@@ -10,6 +11,7 @@ import {
 } from '../resources'
 import { createResource, getResource } from '../resources/utils'
 import { createCluster, standaloneNamespaceLabels } from './create-cluster'
+import { stampClusterSecretLabels } from '../routes/Infrastructure/Clusters/ManagedClusters/CreateCluster/stampClusterSecretLabels'
 import { deleteResources } from './delete-resources'
 
 jest.mock('../resources/project', () => {
@@ -39,7 +41,9 @@ const getResourceMock = getResource as jest.Mock
 const deleteResourcesMock = deleteResources as jest.Mock
 
 const resolvedResource = () => ({ promise: Promise.resolve({}) })
-const rejectedResource = (message: string) => ({ promise: Promise.reject(new Error(message)) })
+const rejectedResource = (message: string, code?: number) => ({
+  promise: Promise.reject(Object.assign(new Error(message), code === undefined ? {} : { code })),
+})
 const resolvedProject = (name: string) => ({ promise: Promise.resolve({ metadata: { name } }) })
 const rejectedProject = (message: string, code: number) => ({
   promise: Promise.reject(Object.assign(new Error(message), { code })),
@@ -230,6 +234,294 @@ describe('createCluster namespaces', () => {
         metadata: { name: 'demo', namespace: 'demo-ns', uid: 'OpenshiftAssistedControlPlane-uid' },
       },
     ])
+  })
+
+  it('reuses a credential pull secret that already exists with the same docker config', async () => {
+    const config = '{\n  "auths": {\n    "quay.io": { "auth": "dGVzdA==" }\n  }\n}'
+    createResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return rejectedResource('secrets "pull-secret" already exists', 409)
+      }
+      return { promise: Promise.resolve({ metadata: { uid: `${resource.kind}-uid` } }) }
+    })
+    getResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return {
+          promise: Promise.resolve({
+            data: { '.dockerconfigjson': Buffer.from('{"auths":{"quay.io":{"auth":"dGVzdA=="}}}').toString('base64') },
+          }),
+        }
+      }
+      return { promise: Promise.reject(new Error('not found')) }
+    })
+
+    const result = await createCluster([
+      { kind: 'Namespace', metadata: { name: 'gal' } },
+      {
+        apiVersion: 'v1',
+        kind: 'Secret',
+        type: 'kubernetes.io/dockerconfigjson',
+        metadata: { name: 'pull-secret', namespace: 'gal' },
+        stringData: { '.dockerconfigjson': config },
+      },
+      {
+        apiVersion: 'infrastructure.cluster.x-k8s.io/v1alpha1',
+        kind: 'KubevirtCluster',
+        metadata: { name: 'gal-sno-tenant-test', namespace: 'gal' },
+      },
+      {
+        apiVersion: 'controlplane.cluster.x-k8s.io/v1alpha3',
+        kind: 'OpenshiftAssistedControlPlane',
+        metadata: { name: 'gal-sno-tenant-test', namespace: 'gal' },
+      },
+      {
+        apiVersion: ManagedClusterApiVersion,
+        kind: ManagedClusterKind,
+        metadata: { name: 'gal-sno-tenant-test' },
+      },
+    ])
+
+    expect(result.status).toBe('DONE')
+    expect(deleteResourcesMock).not.toHaveBeenCalled()
+    const secretWrites = createResourceMock.mock.calls.filter(([resource]) => resource.kind === 'Secret')
+    expect(secretWrites).toHaveLength(1)
+  })
+
+  it('reuses a credential pull secret when the request has no comparable docker config', async () => {
+    createResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return rejectedResource('secrets "pull-secret" already exists', 409)
+      }
+      return { promise: Promise.resolve({ metadata: { uid: `${resource.kind}-uid` } }) }
+    })
+
+    const result = await createCluster([
+      {
+        apiVersion: 'v1',
+        kind: 'Secret',
+        type: 'kubernetes.io/dockerconfigjson',
+        metadata: { name: 'pull-secret', namespace: 'gal' },
+        stringData: { '.dockerconfigjson': '#injected on create' },
+      },
+      {
+        apiVersion: 'infrastructure.cluster.x-k8s.io/v1alpha1',
+        kind: 'KubevirtCluster',
+        metadata: { name: 'gal-sno-tenant-test', namespace: 'gal' },
+      },
+    ])
+
+    expect(result.status).toBe('DONE')
+    expect(getResourceMock).not.toHaveBeenCalled()
+    const secretWrites = createResourceMock.mock.calls.filter(([resource]) => resource.kind === 'Secret')
+    expect(secretWrites).toHaveLength(1)
+  })
+
+  it('reuses a credential pull secret when docker config keys are ordered differently', async () => {
+    createResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return rejectedResource('secrets "pull-secret" already exists', 409)
+      }
+      return { promise: Promise.resolve({ metadata: { uid: `${resource.kind}-uid` } }) }
+    })
+    getResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return {
+          promise: Promise.resolve({
+            data: {
+              '.dockerconfigjson': Buffer.from(
+                '{"auths":{"quay.io":{"auth":"dGVzdA==","email":"user@example.com"}}}'
+              ).toString('base64'),
+            },
+          }),
+        }
+      }
+      return { promise: Promise.reject(new Error('not found')) }
+    })
+
+    const result = await createCluster([
+      {
+        apiVersion: 'v1',
+        kind: 'Secret',
+        type: 'kubernetes.io/dockerconfigjson',
+        metadata: { name: 'pull-secret', namespace: 'gal' },
+        stringData: {
+          '.dockerconfigjson': '{"auths":{"quay.io":{"email":"user@example.com","auth":"dGVzdA=="}}}',
+        },
+      },
+      {
+        apiVersion: 'infrastructure.cluster.x-k8s.io/v1alpha1',
+        kind: 'KubevirtCluster',
+        metadata: { name: 'gal-sno-tenant-test', namespace: 'gal' },
+      },
+    ])
+
+    expect(result.status).toBe('DONE')
+  })
+
+  it('reports the read error when an existing pull secret cannot be compared', async () => {
+    createResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return rejectedResource('secrets "pull-secret" already exists', 409)
+      }
+      return { promise: Promise.resolve({ metadata: { uid: `${resource.kind}-uid` } }) }
+    })
+    getResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return { promise: Promise.reject(new Error('pull secrets are forbidden')) }
+      }
+      return { promise: Promise.reject(new Error('not found')) }
+    })
+
+    const result = await createCluster([
+      {
+        apiVersion: 'v1',
+        kind: 'Secret',
+        type: 'kubernetes.io/dockerconfigjson',
+        metadata: { name: 'pull-secret', namespace: 'gal' },
+        stringData: { '.dockerconfigjson': '{"auths":{"quay.io":{"auth":"dGVzdA=="}}}' },
+      },
+      {
+        apiVersion: 'infrastructure.cluster.x-k8s.io/v1alpha1',
+        kind: 'KubevirtCluster',
+        metadata: { name: 'gal-sno-tenant-test', namespace: 'gal' },
+      },
+    ])
+
+    expect(result.status).toBe('ERROR')
+    expect(result.messages).toEqual([{ message: 'pull secrets are forbidden' }])
+    const secretWrites = createResourceMock.mock.calls.filter(([resource]) => resource.kind === 'Secret')
+    expect(secretWrites).toHaveLength(1)
+  })
+
+  it('reports a conflict when an existing pull secret has a different docker config', async () => {
+    createResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return rejectedResource('secrets "pull-secret" already exists', 409)
+      }
+      return { promise: Promise.resolve({ metadata: { uid: `${resource.kind}-uid` } }) }
+    })
+    getResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return {
+          promise: Promise.resolve({
+            data: { '.dockerconfigjson': Buffer.from('{"auths":{"quay.io":{"auth":"b2xk"}}}').toString('base64') },
+          }),
+        }
+      }
+      return { promise: Promise.reject(new Error('not found')) }
+    })
+
+    const result = await createCluster([
+      { kind: 'Namespace', metadata: { name: 'gal' } },
+      {
+        apiVersion: 'v1',
+        kind: 'Secret',
+        type: 'kubernetes.io/dockerconfigjson',
+        metadata: { name: 'pull-secret', namespace: 'gal' },
+        stringData: { '.dockerconfigjson': '{"auths":{"quay.io":{"auth":"bmV3"}}}' },
+      },
+      {
+        apiVersion: 'infrastructure.cluster.x-k8s.io/v1alpha1',
+        kind: 'KubevirtCluster',
+        metadata: { name: 'gal-sno-tenant-test', namespace: 'gal' },
+      },
+      {
+        apiVersion: 'controlplane.cluster.x-k8s.io/v1alpha3',
+        kind: 'OpenshiftAssistedControlPlane',
+        metadata: { name: 'gal-sno-tenant-test', namespace: 'gal' },
+      },
+      {
+        apiVersion: ManagedClusterApiVersion,
+        kind: ManagedClusterKind,
+        metadata: { name: 'gal-sno-tenant-test' },
+      },
+    ])
+
+    expect(result.status).toBe('ERROR')
+    expect(result.messages).toEqual([{ message: 'secrets "pull-secret" already exists' }])
+    const secretWrites = createResourceMock.mock.calls.filter(([resource]) => resource.kind === 'Secret')
+    expect(secretWrites).toHaveLength(1)
+  })
+
+  it('still fails when a user-entered pull secret already exists', async () => {
+    createResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return rejectedResource('secrets "cluster-pull" already exists', 409)
+      }
+      return { promise: Promise.resolve({ metadata: { uid: `${resource.kind}-uid` } }) }
+    })
+
+    const result = await createCluster([
+      {
+        apiVersion: 'v1',
+        kind: 'Secret',
+        type: 'kubernetes.io/dockerconfigjson',
+        metadata: {
+          name: 'cluster-pull',
+          namespace: 'gal',
+          annotations: { 'cluster.open-cluster-management.io/user-defined-pull-secret': 'true' },
+        },
+      },
+      {
+        apiVersion: 'infrastructure.cluster.x-k8s.io/v1alpha1',
+        kind: 'KubevirtCluster',
+        metadata: { name: 'gal-sno-tenant-test', namespace: 'gal' },
+      },
+      {
+        apiVersion: ManagedClusterApiVersion,
+        kind: ManagedClusterKind,
+        metadata: { name: 'gal-sno-tenant-test' },
+      },
+    ])
+
+    expect(result.status).toBe('ERROR')
+    expect(result.messages).toEqual([{ message: 'secrets "cluster-pull" already exists' }])
+    expect(deleteResourcesMock).toHaveBeenCalled()
+    const postedSecret = createResourceMock.mock.calls.find(([resource]) => resource.kind === 'Secret')?.[0]
+    expect(postedSecret.metadata.annotations).toBeUndefined()
+    expect(JSON.stringify(postedSecret)).not.toContain('user-defined-pull-secret')
+  })
+
+  it('still fails a user-entered pull secret 409 after the stamped secret is cloned', async () => {
+    const secret = {
+      apiVersion: 'v1',
+      kind: 'Secret',
+      type: 'kubernetes.io/dockerconfigjson',
+      metadata: {
+        name: 'cluster-pull',
+        namespace: 'gal',
+        annotations: { 'cluster.open-cluster-management.io/user-defined-pull-secret': 'true' },
+      },
+    }
+    stampClusterSecretLabels(secret, { metadata: { name: 'cred', namespace: 'clusters' } } as never)
+    const cloned = cloneDeep(secret)
+    expect(cloned.metadata?.annotations?.['cluster.open-cluster-management.io/user-defined-pull-secret']).toBe('true')
+
+    createResourceMock.mockImplementation((resource: { kind?: string }) => {
+      if (resource.kind === 'Secret') {
+        return rejectedResource('secrets "cluster-pull" already exists', 409)
+      }
+      return { promise: Promise.resolve({ metadata: { uid: `${resource.kind}-uid` } }) }
+    })
+
+    const result = await createCluster([
+      cloned,
+      {
+        apiVersion: 'infrastructure.cluster.x-k8s.io/v1alpha1',
+        kind: 'KubevirtCluster',
+        metadata: { name: 'gal-sno-tenant-test', namespace: 'gal' },
+      },
+      {
+        apiVersion: ManagedClusterApiVersion,
+        kind: ManagedClusterKind,
+        metadata: { name: 'gal-sno-tenant-test' },
+      },
+    ])
+
+    expect(result.status).toBe('ERROR')
+    expect(result.messages).toEqual([{ message: 'secrets "cluster-pull" already exists' }])
+    const postedSecret = createResourceMock.mock.calls.find(([resource]) => resource.kind === 'Secret')?.[0]
+    expect(JSON.stringify(postedSecret)).not.toContain('user-defined-pull-secret')
   })
 
   it('deletes a standalone managed cluster that this attempt created', async () => {

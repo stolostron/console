@@ -59,6 +59,101 @@ const namespaceCanBeUsed = async (name: string): Promise<boolean> => {
   }
 }
 
+/** Credential pull secrets are always named pull-secret. A user-entered secret is marked and must not be reused. */
+const USER_DEFINED_PULL_SECRET_ANNOTATION = 'cluster.open-cluster-management.io/user-defined-pull-secret'
+
+/** The template annotation is the classification. It stays on the object until the create payload is built. */
+const isUserDefinedPullSecret = (resource: any) =>
+  resource?.kind === 'Secret' &&
+  resource?.type === 'kubernetes.io/dockerconfigjson' &&
+  resource?.metadata?.annotations?.[USER_DEFINED_PULL_SECRET_ANNOTATION] === 'true'
+
+/** Drop the create-time marker so it is not stored on the Secret. */
+const stripUserDefinedPullSecretAnnotation = (resource: any) => {
+  const annotations = resource?.metadata?.annotations
+
+  delete annotations?.[USER_DEFINED_PULL_SECRET_ANNOTATION]
+  if (annotations && Object.keys(annotations).length === 0) {
+    delete resource.metadata.annotations
+  }
+  return resource
+}
+
+/** The credential pull secret already lives in this namespace. Reuse it only when the Docker config matches. */
+const isExistingPullSecretConflict = (resource: any, userDefined: boolean, reason: { code?: number } | undefined) => {
+  if (reason?.code !== 409) {
+    return false
+  }
+  if (resource?.kind !== 'Secret' || resource?.type !== 'kubernetes.io/dockerconfigjson') {
+    return false
+  }
+  return !userDefined
+}
+
+const DOCKER_CONFIG_KEY = '.dockerconfigjson'
+
+const canonicalJson = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map((entry) => canonicalJson(entry))
+  }
+  if (value !== null && typeof value === 'object') {
+    const source = value as Record<string, unknown>
+    const sorted: Record<string, unknown> = {}
+    for (const key of Object.keys(source).sort((a, b) => a.localeCompare(b))) {
+      sorted[key] = canonicalJson(source[key])
+    }
+    return sorted
+  }
+  return value
+}
+
+const normalizeDockerConfig = (value: string) => {
+  const trimmed = value.trim()
+  if (!trimmed || trimmed === '#injected on create') {
+    return undefined
+  }
+  try {
+    return JSON.stringify(canonicalJson(JSON.parse(trimmed)))
+  } catch {
+    return trimmed
+  }
+}
+
+const dockerConfigFromResource = (resource: any) => {
+  const stringData = resource?.stringData?.[DOCKER_CONFIG_KEY]
+  if (typeof stringData === 'string') {
+    return normalizeDockerConfig(stringData)
+  }
+  const encoded = resource?.data?.[DOCKER_CONFIG_KEY]
+  if (typeof encoded !== 'string' || !encoded) {
+    return undefined
+  }
+  try {
+    return normalizeDockerConfig(Buffer.from(encoded, 'base64').toString('utf8'))
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Reuse the existing Secret when there is no config to compare, or the configs match.
+ * A failed read is returned as its own error. The Secret is never replaced.
+ */
+const pullSecretReuse = async (requested: any): Promise<{ reuse: boolean; message?: string }> => {
+  const requestedConfig = dockerConfigFromResource(requested)
+  if (!requestedConfig) {
+    return { reuse: true }
+  }
+  try {
+    const existing = await getResource(requested).promise
+    const existingConfig = dockerConfigFromResource(existing)
+    return { reuse: existingConfig !== undefined && existingConfig === requestedConfig }
+  } catch (error) {
+    const message = error instanceof Error && error.message ? error.message : 'Unable to read the existing pull secret.'
+    return { reuse: false, message }
+  }
+}
+
 const recordCreatedResources = (list: any[], settled: PromiseSettledResult<unknown>[], created: IResource[]) => {
   settled.forEach((result, index) => {
     if (result.status !== 'fulfilled') {
@@ -236,13 +331,28 @@ export async function createCluster(resources: any[]) {
   // create resources
   errors = []
   const createdThisAttempt: IResource[] = []
-  let results = resources.map((resource: any) => createResource(resource))
+  // Classify before stripping. A clone keeps the annotation; a Symbol on the original object does not.
+  const userDefinedPullSecrets = resources.map(isUserDefinedPullSecret)
+  let results = resources.map((resource: any) => createResource(stripUserDefinedPullSecretAnnotation(resource)))
   response = await Promise.allSettled(results.map((result: any) => result.promise))
-  response.forEach((result) => {
-    if (result.status === 'rejected') {
-      errors.push({ message: result.reason.message })
+  for (let index = 0; index < response.length; index++) {
+    const result = response[index]
+    if (result.status !== 'rejected') {
+      continue
     }
-  })
+    if (
+      standaloneCapi &&
+      isExistingPullSecretConflict(resources[index], userDefinedPullSecrets[index], result.reason)
+    ) {
+      const decision = await pullSecretReuse(resources[index])
+      if (decision.reuse) {
+        continue
+      }
+      errors.push({ message: decision.message || result.reason.message })
+      continue
+    }
+    errors.push({ message: result.reason.message })
+  }
   if (standaloneCapi) {
     recordCreatedResources(resources, response, createdThisAttempt)
   }
