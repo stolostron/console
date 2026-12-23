@@ -71,11 +71,9 @@ const isUserDefinedPullSecret = (resource: any) =>
 /** Drop the create-time marker so it is not stored on the Secret. */
 const stripUserDefinedPullSecretAnnotation = (resource: any) => {
   const annotations = resource?.metadata?.annotations
-  if (!annotations || annotations[USER_DEFINED_PULL_SECRET_ANNOTATION] === undefined) {
-    return resource
-  }
-  delete annotations[USER_DEFINED_PULL_SECRET_ANNOTATION]
-  if (Object.keys(annotations).length === 0) {
+
+  delete annotations?.[USER_DEFINED_PULL_SECRET_ANNOTATION]
+  if (annotations && Object.keys(annotations).length === 0) {
     delete resource.metadata.annotations
   }
   return resource
@@ -101,7 +99,7 @@ const canonicalJson = (value: unknown): unknown => {
   if (value !== null && typeof value === 'object') {
     const source = value as Record<string, unknown>
     const sorted: Record<string, unknown> = {}
-    for (const key of Object.keys(source).sort()) {
+    for (const key of Object.keys(source).sort((a, b) => a.localeCompare(b))) {
       sorted[key] = canonicalJson(source[key])
     }
     return sorted

@@ -142,14 +142,14 @@ export const setAvailableNetworkAttachments = (control, result) => {
   const bridgeOnly = control.nadFilter === 'bridge'
   items.forEach((nad) => {
     const bridgeOrLocalnet = isBridgeOrLocalnetNad(nad)
+    const id = nadOptionId(nad)
     if (bridgeOnly ? !bridgeOrLocalnet : !isSelectableSecondaryNad(nad)) {
-      const id = nadOptionId(nad)
       if (!bridgeOnly && id && !isCudnNetworkAttachment(nad)) {
         control.unsupportedNetworks.push(id)
       }
       return
     }
-    const id = nadOptionId(nad)
+
     if (!id || control.available.includes(id)) {
       return
     }
