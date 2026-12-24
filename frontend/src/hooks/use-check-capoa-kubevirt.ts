@@ -5,9 +5,12 @@ import { useMultiClusterEngineComponents } from '~/hooks/use-multi-cluster-engin
 /** MCE component names required for Standalone (CAPOA+CAPK) OpenShift on OpenShift Virtualization. */
 export const CAPOA_KUBEVIRT_REQUIRED_COMPONENTS = [
   'cluster-api',
-  'cluster-api-provider-kubevirt',
+  'cluster-api-provider-kubevirt-preview',
   'cluster-api-provider-openshift-assisted',
 ] as const
+
+/** Unreleased stable CAPK name. MCE 5.1 reports only the preview component. */
+const CAPK_COMPONENT_NAMES = ['cluster-api-provider-kubevirt-preview', 'cluster-api-provider-kubevirt'] as const
 
 /**
  * Whether MCE has Cluster API + CAPK + CAPOA enabled and their deployments Available.
@@ -17,8 +20,12 @@ export const CAPOA_KUBEVIRT_REQUIRED_COMPONENTS = [
 export const useCheckCapoaKubeVirt = () => {
   const { components, loaded } = useMultiClusterEngineComponents()
 
+  const isReady = (names: readonly string[]) =>
+    names.some((name) =>
+      components.some((component) => component.name === name && component.enabled && component.ready === true)
+    )
   const missingComponents = CAPOA_KUBEVIRT_REQUIRED_COMPONENTS.filter(
-    (name) => !components.some((component) => component.name === name && component.enabled && component.ready === true)
+    (name) => !isReady(name === 'cluster-api-provider-kubevirt-preview' ? CAPK_COMPONENT_NAMES : [name])
   )
 
   return {

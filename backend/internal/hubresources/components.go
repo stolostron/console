@@ -23,8 +23,11 @@ type Component struct {
 // standaloneComponentDeployments maps MCE spec component names to the
 // status.components Deployment names the operator reports for them.
 var standaloneComponentDeployments = map[string][]string{
-	"cluster-api":                   {"capi-controller-manager"},
-	"cluster-api-provider-kubevirt": {"mce-capk-controller-manager"},
+	"cluster-api": {"capi-controller-manager"},
+	// MCE 5.1 exposes CAPK only as the preview component (backplane-operator#4567).
+	// The unreleased stable name maps to the same deployment.
+	"cluster-api-provider-kubevirt":         {"mce-capk-controller-manager"},
+	"cluster-api-provider-kubevirt-preview": {"mce-capk-controller-manager"},
 	"cluster-api-provider-openshift-assisted": {
 		"capoa-bootstrap-controller-manager",
 		"capoa-controlplane-controller-manager",

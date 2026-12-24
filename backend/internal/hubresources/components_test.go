@@ -144,6 +144,28 @@ func TestApplyStandaloneReadiness(t *testing.T) {
 	if ready["cluster-api-provider-kubevirt"] == nil || !*ready["cluster-api-provider-kubevirt"] {
 		t.Fatalf("capk ready %#v", ready["cluster-api-provider-kubevirt"])
 	}
+	previewObj := map[string]interface{}{
+		"spec": map[string]interface{}{
+			"overrides": map[string]interface{}{
+				"components": []interface{}{
+					map[string]interface{}{"name": "cluster-api-provider-kubevirt-preview", "enabled": true},
+				},
+			},
+		},
+		"status": map[string]interface{}{
+			"components": []interface{}{
+				map[string]interface{}{"name": "mce-capk-controller-manager", "type": "Available", "status": "True"},
+			},
+		},
+	}
+	previewComponents, err := hubresources.ParseComponents(previewObj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubresources.ApplyStandaloneReadiness(previewObj, previewComponents)
+	if previewComponents[0].Ready == nil || !*previewComponents[0].Ready {
+		t.Fatalf("capk preview ready %#v", previewComponents[0].Ready)
+	}
 	if ready["cluster-api-provider-openshift-assisted"] == nil || *ready["cluster-api-provider-openshift-assisted"] {
 		t.Fatalf(
 			"capoa should be unready when one deployment is NotPresent, got %#v",
