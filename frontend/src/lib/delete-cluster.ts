@@ -13,23 +13,12 @@ import {
   IResource,
   ManagedClusterApiVersion,
   ManagedClusterKind,
-  NamespaceApiVersion,
-  NamespaceKind,
   NodePoolApiVersion,
   NodePoolKind,
   SecretApiVersion,
   SecretKind,
 } from '../resources'
-import {
-  Cluster,
-  deleteResource,
-  getResource,
-  listNamespacedResources,
-  patchResource,
-  ResourceError,
-  ResourceErrorCode,
-} from '../resources/utils'
-import { STANDALONE_CLUSTER_NAMESPACE_LABEL } from './create-cluster'
+import { Cluster, deleteResource, patchResource, ResourceError, ResourceErrorCode } from '../resources/utils'
 import { clusterDestroyable } from '../routes/Infrastructure/Clusters/ManagedClusters/utils/cluster-actions'
 import { deleteResources } from './delete-resources'
 import { Provider } from '../ui-components'
@@ -222,46 +211,7 @@ export function deleteCluster({
     }
   }
 
-  const deleteResourcesResult = deleteResources(resources)
-  const resolved = resolveDeleteResult(deleteResourcesResult)
-  if (!(standaloneCapoa && cluster.namespace)) {
-    return resolved
-  }
-
-  const namespaceName = cluster.namespace
-  let abortFn = resolved.abort
-  return {
-    promise: resolved.promise.then(async (result) => {
-      const namespace = await getResource<IResource>({
-        apiVersion: NamespaceApiVersion,
-        kind: NamespaceKind,
-        metadata: { name: namespaceName },
-      }).promise.catch(() => undefined)
-      const ownedByThisCluster = namespace?.metadata?.labels?.[STANDALONE_CLUSTER_NAMESPACE_LABEL] === cluster.name
-      if (!ownedByThisCluster) {
-        return result
-      }
-      const clustersInNamespace = await listNamespacedResources<IResource>({
-        apiVersion: CLUSTER_API_VERSION,
-        kind: CLUSTER_API_KIND,
-        metadata: { namespace: namespaceName },
-      }).promise.catch(() => undefined)
-      const anotherCluster = clustersInNamespace?.some(
-        (item) => item.metadata?.name && item.metadata.name !== cluster.name
-      )
-      if (!clustersInNamespace || anotherCluster) {
-        return result
-      }
-      const namespaceDelete = deleteResource({
-        apiVersion: NamespaceApiVersion,
-        kind: NamespaceKind,
-        metadata: { name: namespaceName },
-      })
-      abortFn = namespaceDelete.abort
-      return namespaceDelete.promise.then(() => result)
-    }),
-    abort: () => abortFn(),
-  }
+  return resolveDeleteResult(deleteResources(resources))
 }
 
 export function detachCluster(cluster: Cluster) {

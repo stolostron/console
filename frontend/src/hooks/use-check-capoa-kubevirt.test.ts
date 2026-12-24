@@ -35,7 +35,21 @@ describe('useCheckCapoaKubeVirt', () => {
     await waitFor(() => expect(result.current.loaded).toBe(true))
 
     expect(result.current.isCapoaKubeVirtEnabled).toBe(false)
-    expect(result.current.missingComponents).toEqual(['cluster-api-provider-kubevirt'])
+    expect(result.current.missingComponents).toEqual(['cluster-api-provider-kubevirt-preview'])
+  })
+
+  test('returns enabled when the unreleased stable CAPK name is enabled and ready', async () => {
+    nockMceComponents([
+      { name: 'cluster-api', enabled: true, ready: true },
+      { name: 'cluster-api-provider-kubevirt', enabled: true, ready: true },
+      { name: 'cluster-api-provider-openshift-assisted', enabled: true, ready: true },
+    ])
+    const { result } = renderHook(() => useCheckCapoaKubeVirt())
+
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+
+    expect(result.current.isCapoaKubeVirtEnabled).toBe(true)
+    expect(result.current.missingComponents).toEqual([])
   })
 
   test('returns disabled when components are enabled but deployments are not ready', async () => {
