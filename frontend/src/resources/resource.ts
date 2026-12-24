@@ -40,6 +40,7 @@ export type ApplicationStatuses = {
 export type ApplicationStatusMap = Record<string, ApplicationStatuses>
 
 export enum AppSetModelType {
+  unknown = 'unknown',
   manifestPushModel = 'manifestPushModel',
   manifestPullModel = 'manifestPullModel',
   agentPushModel = 'agentPushModel',

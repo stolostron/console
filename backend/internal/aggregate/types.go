@@ -5,8 +5,7 @@ package aggregate
 
 import (
 	"encoding/json"
-	"net/url"
-	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -15,6 +14,7 @@ const (
 	manifestPullModel = "manifestPullModel" // manifest pull appset
 	agentPushModel    = "agentPushModel"    // agent push appset
 	agentPullModel    = "agentPullModel"    // agent pull appset
+	unknownModel      = "unknown"
 )
 
 const (
@@ -470,33 +470,58 @@ func apiGroup(apiVersion string) string {
 	return ""
 }
 
-func isAgentPushModelApplication(app map[string]any) bool {
-	dest := nestedMap(app, "spec", "destination")
-	destServer := strVal(dest["server"])
-	if !strings.Contains(destServer, argoAgentPrincipalResourceProxyURL) {
-		return false
-	}
-	serverURL, err := url.Parse(destServer)
-	if err != nil {
-		return false
-	}
-	return serverURL.Query().Get("agentName") != ""
+// The pull integration watches generated Applications with both propagation markers.
+func hasManifestPullMarkers(app map[string]any) bool {
+	pull, _ := strconv.ParseBool(strVal(metaLabels(app)["apps.open-cluster-management.io/pull-to-ocm-managed-cluster"]))
+	return pull && strVal(metaAnnotations(app)["apps.open-cluster-management.io/ocm-managed-cluster"]) != ""
 }
 
-func (e *Engine) getAppSetModelType(obj map[string]any) string {
-	key := appSetMapKey(metaNamespace(obj), metaName(obj))
-	appSetApps := e.appSetAppsMap[key]
-	if nestedString(obj, "spec", "template", "metadata", "annotations", "apps.open-cluster-management.io/ocm-managed-cluster") != "" {
-		return manifestPullModel
-	}
-	for _, app := range appSetApps {
-		if nestedString(app, "status", "cluster") != "" {
+func (e *Engine) getAppSetModelType(set map[string]any) string {
+	ns := metaNamespace(set)
+	agentPull := strVal(metaAnnotations(set)["apps.open-cluster-management.io/gitops-model"]) == "agent"
+	templatePull := hasManifestPullMarkers(nestedMap(set, "spec", "template"))
+	children := e.appSetAppsMap[appSetMapKey(ns, metaName(set))]
+	if len(children) == 0 {
+		switch {
+		case templatePull && agentPull:
+			return unknownModel
+		case templatePull:
+			return manifestPullModel
+		case agentPull:
+			return agentPullModel
+		default:
 			return manifestPushModel
 		}
 	}
-	if slices.ContainsFunc(appSetApps, isAgentPushModelApplication) {
-		return agentPushModel
+	model := ""
+	for _, app := range children {
+		pull := hasManifestPullMarkers(app)
+		proxy := e.destinationAgentName(ns, nestedString(app, "spec", "destination", "server")) != ""
+		var childModel string
+		switch {
+		case templatePull && !pull, pull && (agentPull || proxy), agentPull && proxy:
+			return unknownModel
+		case pull:
+			childModel = manifestPullModel
+		case agentPull:
+			childModel = agentPullModel
+		case proxy:
+			childModel = agentPushModel
+		default:
+			dest := nestedMap(app, "spec", "destination")
+			target := strVal(dest["name"])
+			if server := strVal(dest["server"]); server != "" {
+				target = server
+			}
+			childModel = e.pushModels[appSetMapKey(ns, target)]
+			if childModel == "" {
+				childModel = manifestPushModel
+			}
+		}
+		if model != "" && childModel != model {
+			return unknownModel
+		}
+		model = childModel
 	}
-	// Agent pull ApplicationSets have no field that identifies their model.
-	return agentPullModel
+	return model
 }

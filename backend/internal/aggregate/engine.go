@@ -31,6 +31,7 @@ type Engine struct {
 	cache             map[string]*cacheBucket
 	listCache         map[string][]map[string]any
 	appSetAppsMap     map[string][]map[string]any
+	pushModels        map[string]string
 	pulledAppSetMap   map[string][]map[string]any
 	tempPulled        map[string][]map[string]any
 	appStatusByName   map[string]map[string]AppHealthSync
@@ -256,6 +257,7 @@ func (e *Engine) withListCache(fn func()) {
 func (e *Engine) rebuildLocalLocked() {
 	e.withListCache(func() {
 		clusters := e.clusters()
+		e.pushModels = e.registeredPushModels(clusters)
 		hub := e.hubClusterName()
 		var local *Cluster
 		for i := range clusters {
