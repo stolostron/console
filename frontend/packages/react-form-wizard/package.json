@@ -59,7 +59,7 @@
     "@babel/core": "^7.29.20",
     "@babel/preset-react": "^7.29.17",
     "@babel/preset-typescript": "^7.29.17",
-    "@cypress/code-coverage": "^4.1.3",
+    "@cypress/code-coverage": "^4.1.4",
     "@rspack/cli": "^2.3.7",
     "@rspack/core": "^2.3.7",
     "@rspack/dev-server": "^2.2.3",
