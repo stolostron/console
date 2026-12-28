@@ -126,7 +126,7 @@
     "@rsbuild/plugin-sass": "^1.5.3",
     "@rspack/cli": "^2.3.7",
     "@rspack/core": "^2.3.7",
-    "@rspack/dev-server": "^2.2.3",
+    "@rspack/dev-server": "^2.2.5",
     "@rspack/plugin-react-refresh": "^2.0.4",
     "@sentry/browser": "6.19.7",
     "@storybook/addon-a11y": "^8.6.19",
