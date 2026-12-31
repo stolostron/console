@@ -34,7 +34,7 @@ const createVersion = (overrides: Partial<OpenshiftVersion> = {}): OpenshiftVers
   raw_id: '4.14.10',
   rosa_enabled: true,
   wif_enabled: false,
-  end_of_life_timestamp: '2026-12-31T00:00:00Z',
+  end_of_life_timestamp: '2030-12-31T00:00:00Z',
   ...overrides,
 })
 
